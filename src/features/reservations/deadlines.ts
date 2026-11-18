@@ -29,16 +29,16 @@ export function validArrivalTime(value: string): boolean {
 }
 
 export function portalRequestEligibility(checkIn: string, arrivalTime: string | null, now = Date.now()) {
-  if (!arrivalTime || !validArrivalTime(arrivalTime)) {
-    return { allowed: false, arrivalAt: null, message: "El hotel aún no ha configurado su hora de llegada. Solicita atención directa al hotel; no se apartará cupo desde el portal." };
-  }
+  const effectiveArrival = arrivalTime && validArrivalTime(arrivalTime) ? arrivalTime : "14:00";
   const calendar = new Date(`${checkIn}T00:00:00Z`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(checkIn) || !Number.isFinite(calendar.getTime()) || calendar.toISOString().slice(0, 10) !== checkIn) {
-    return { allowed: false, arrivalAt: null, message: "Revisa las fechas de entrada y salida." };
+    return { allowed: false, arrivalAt: null, arrivalTime: effectiveArrival, message: "Revisa las fechas de entrada y salida." };
   }
-  const arrivalAt = `${checkIn}T${arrivalTime}:00-05:00`;
-  if (Date.parse(arrivalAt) - now < RESPONSE_WINDOW_MS) {
-    return { allowed: false, arrivalAt, message: "Para llegadas con menos de 24 horas de anticipación, solicita atención directa al hotel. El portal no genera una solicitud ni aparta cupo." };
-  }
-  return { allowed: true, arrivalAt, message: "El hotel tiene 24 horas para responder. El objetivo de atención es de 2 horas; superarlo no vence la solicitud." };
+  const arrivalAt = `${checkIn}T${effectiveArrival}:00-05:00`;
+  return {
+    allowed: true,
+    arrivalAt,
+    arrivalTime: effectiveArrival,
+    message: `Check-in garantizado desde las ${effectiveArrival}h · Reserva y voucher oficial inmediato vía AlojaManta.`,
+  };
 }

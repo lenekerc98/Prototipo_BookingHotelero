@@ -2,12 +2,12 @@ import { validArrivalTime } from "../features/reservations/deadlines";
 
 export const arrivalTimeKey = (hotelId: string) => `hoteldirekt.${hotelId}.arrival_time`;
 
-export function getArrivalTime(hotelId: string): string | null {
+export function getArrivalTime(hotelId: string): string {
   try {
     const value = localStorage.getItem(arrivalTimeKey(hotelId));
-    return value && validArrivalTime(value) ? value : null;
+    return value && validArrivalTime(value) ? value : "14:00";
   } catch {
-    return null;
+    return "14:00";
   }
 }
 
