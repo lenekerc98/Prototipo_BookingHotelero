@@ -25,6 +25,7 @@ import { ReservationSummary, ReservationVoucherModal as InvoiceModal } from "./f
 import { canCancelReservation, getPaymentLabel, getReservationStatus, getReservationStyle } from "./features/reservations/status";
 import type { MyReservation } from "./features/reservations/types";
 import { useI18n, useLang, setLang, getLang, txDesc } from "./i18n";
+import mantaHeroImage from "./assets/manta-playa-murcielago.jpg";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -3167,14 +3168,31 @@ function HomePage({
 
   return (
     <div style={{ background: "var(--background)" }}>
-      <div className="relative" style={{ minHeight: 400 }}>
-        <div className="absolute inset-0" style={{ background: "linear-gradient(135deg, #0c1220 0%, #1e3a5f 50%, #0f2744 100%)" }}>
-          <img src="https://images.unsplash.com/photo-1722191847760-8426e74d4b3d?w=1400&h=600&fit=crop&auto=format" alt="" className="w-full h-full object-cover opacity-25" />
+      <div className="relative overflow-hidden" style={{ minHeight: 440 }}>
+        {/* Fotografía 100% Real de Manta: Playa El Murciélago & Malecón */}
+        <div className="absolute inset-0">
+          <img
+            src={mantaHeroImage}
+            alt="Playa El Murciélago y Malecón de Manta, Ecuador"
+            className="w-full h-full object-cover object-center scale-105"
+          />
         </div>
-        <div className="absolute inset-0" style={{ background: "linear-gradient(to bottom, rgba(12,18,32,0.3) 0%, rgba(12,18,32,0.75) 100%)" }} />
-        <div className="relative max-w-5xl mx-auto px-4 pt-12 sm:pt-20 pb-8 sm:pb-12 text-center">
-          <h1 className="text-3xl sm:text-5xl font-bold text-white mb-3 leading-tight" style={{ fontFamily: "DM Serif Display, serif" }}>{tx("Tu estancia perfecta en Manta: La Puerta del Pacífico")}</h1>
-          <p className="text-white/85 text-sm sm:text-base mb-6 sm:mb-8 max-w-2xl mx-auto leading-relaxed">
+        {/* Degradado para garantizar contraste y luminosidad del buscador */}
+        <div
+          className="absolute inset-0"
+          style={{
+            background: "linear-gradient(180deg, rgba(12, 18, 32, 0.40) 0%, rgba(12, 18, 32, 0.65) 50%, rgba(12, 18, 32, 0.88) 100%)",
+          }}
+        />
+        <div className="relative max-w-5xl mx-auto px-4 pt-10 sm:pt-16 pb-8 sm:pb-12 text-center">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-950/60 backdrop-blur-md border border-amber-400/40 text-amber-300 text-[11px] font-bold mb-3 shadow-sm">
+            <span>📍</span>
+            <span>Playa El Murciélago · Manta, Ecuador</span>
+          </div>
+          <h1 className="text-3xl sm:text-5xl font-bold text-white mb-3 leading-tight" style={{ fontFamily: "DM Serif Display, serif" }}>
+            {tx("Tu estancia perfecta en Manta: La Puerta del Pacífico")}
+          </h1>
+          <p className="text-white/90 text-sm sm:text-base mb-6 sm:mb-8 max-w-2xl mx-auto leading-relaxed font-medium">
             {tx("Hoteles, hostales y cabañas frente al mar, cerca del Aeropuerto MEC o del Terminal Terrestre. Precios directos con IVA 15% u 8% y tasa de pernoctación.")}
           </p>
           <div className="max-w-4xl mx-auto"><SearchBar params={params} onChange={onChange} onSearch={onSearch} /></div>
