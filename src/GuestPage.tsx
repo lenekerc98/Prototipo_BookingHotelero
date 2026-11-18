@@ -4,11 +4,16 @@ import type { GuestUser } from "./AuthPage";
 import {
   getActiveIvaPercent,
   getIvaDecretoConfig,
+  setIvaDecretoConfig,
+  TASA_PERNOCTACION_MANTA,
   addAuditLog,
 } from "./hotelData";
 import {
   type Hotel,
   type RoomOffer,
+  MANTA_LANDMARKS,
+  calculateDistanceKm,
+  getHotelDetailedDistances,
 } from "./mantaHotels";
 import MantaMapModal from "./MantaMapModal";
 import { reservationWorkflow, getRoomAvailability } from "./app/reservations";
@@ -34,6 +39,82 @@ interface SearchParams {
 }
 
 // ─── Data ─────────────────────────────────────────────────────────────────────
+
+export function buildWhatsAppUrl(
+  phone: string | undefined,
+  hotelName: string,
+  resId?: string,
+  guestName?: string,
+  checkIn?: string,
+  checkOut?: string,
+  roomType?: string
+): string {
+  const raw = (phone || "593999999999").replace(/\D/g, "");
+  let formatted = raw;
+  if (!formatted.startsWith("593")) {
+    formatted = formatted.startsWith("0") ? "593" + formatted.slice(1) : "593" + formatted;
+  }
+  let msg = "";
+  if (resId) {
+    msg = `¡Hola ${hotelName}! Acabo de registrar mi solicitud de reserva #${resId} a través del portal oficial de Manta para el ${checkIn || ""} al ${checkOut || ""} (${roomType || "Habitación"}). Mi nombre es ${guestName || "Huésped"}. Quisiera coordinar los detalles de mi llegada.`;
+  } else {
+    msg = `¡Hola ${hotelName}! Vi su alojamiento en el portal oficial de Manta y quisiera consultar sobre disponibilidad y tarifas para mi estancia.`;
+  }
+  return `https://wa.me/${formatted}?text=${encodeURIComponent(msg)}`;
+}
+
+export function matchSmartDestination(h: Hotel, rawQuery: string): boolean {
+  if (!rawQuery || !rawQuery.trim()) return true;
+  const q = rawQuery.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+
+  // Si busca palabras genéricas de Manta
+  const genericWords = ["alojamiento", "alojamientos", "hospedaje", "hospedajes", "hotel", "hoteles", "hostal", "hostales", "manta", "dormir", "reserva", "reservar", "estancia"];
+  const tokens = q.split(/\s+/).filter(Boolean);
+  const isOnlyGeneric = tokens.length > 0 && tokens.every(tok => genericWords.includes(tok));
+  if (isOnlyGeneric) return true;
+
+  const hText = `${h.name} ${h.city} ${h.address} ${h.parish || ""} ${h.parroquia || ""} ${h.description} ${h.tags?.join(" ") || ""} ${h.amenities?.join(" ") || ""}`
+    .toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+  // Hitos estratégicos
+  if (q.includes("aeropuerto") || q.includes("vuelo") || q.includes("mec")) {
+    const distMec = calculateDistanceKm(h.lat ?? -0.952, h.lng ?? -80.725, -0.9500, -80.6800);
+    if (distMec <= 5.5 || hText.includes("aeropuerto") || hText.includes("esteros")) return true;
+  }
+  if (q.includes("terminal") || q.includes("palmar") || q.includes("bus")) {
+    const distTerm = calculateDistanceKm(h.lat ?? -0.952, h.lng ?? -80.725, -0.9645, -80.6830);
+    if (distTerm <= 5.5 || hText.includes("terminal") || hText.includes("palmar") || hText.includes("tarqui")) return true;
+  }
+  if (q.includes("mall") || q.includes("pacifico") || q.includes("centro comercial")) {
+    const distMall = calculateDistanceKm(h.lat ?? -0.952, h.lng ?? -80.725, -0.9485, -80.7290);
+    if (distMall <= 3.0 || hText.includes("mall") || hText.includes("barbasquillo") || hText.includes("murcielago")) return true;
+  }
+  if (q.includes("centro") || q.includes("plaza civica")) {
+    const distCentro = calculateDistanceKm(h.lat ?? -0.952, h.lng ?? -80.725, -0.9500, -80.7220);
+    if (distCentro <= 2.5 || hText.includes("centro")) return true;
+  }
+  if (q.includes("playa") || q.includes("mar") || q.includes("frente al mar")) {
+    if (h.tags?.some(t => t.toLowerCase().includes("mar") || t.toLowerCase().includes("playa")) ||
+        hText.includes("playa") || hText.includes("murcielago") || hText.includes("barbasquillo") || hText.includes("tarqui") || hText.includes("santa marianita")) return true;
+  }
+  if (q.includes("kitesurf") || q.includes("kite") || q.includes("santa marianita")) {
+    if (hText.includes("santa marianita") || hText.includes("kitesurf")) return true;
+  }
+  if (q.includes("surf") || q.includes("san mateo")) {
+    if (hText.includes("san mateo") || hText.includes("surf")) return true;
+  }
+  if (q.includes("barato") || q.includes("economico")) {
+    if (h.priceFrom <= 28) return true;
+  }
+  if (q.includes("lujo") || q.includes("5 estrellas") || q.includes("primera")) {
+    if (h.stars >= 4 || h.priceFrom >= 60) return true;
+  }
+
+  const significantTokens = tokens.filter(t => !["de", "en", "el", "la", "los", "las", "un", "una", "y", "a", "del", "al"].includes(t));
+  if (significantTokens.length === 0) return true;
+
+  return significantTokens.some(tok => hText.includes(tok));
+}
 
 
 
@@ -139,7 +220,9 @@ function PriceBreakdownBox({
   const iva = Number((subtotal * (ivaPct / 100)).toFixed(2));
   // El 10% de servicio turístico se calcula sobre el subtotal neto según Art. 41 Ley de Turismo
   const servicio = hasService10 ? Number((subtotal * 0.10).toFixed(2)) : 0;
-  const totalImpuestos = Number((iva + servicio).toFixed(2));
+  // Tasa de Pernoctación Turística Municipal (GAD Manta): US$ 2.50 por noche de estancia
+  const tasaPernoctacion = Number((TASA_PERNOCTACION_MANTA * n).toFixed(2));
+  const totalImpuestos = Number((iva + servicio + tasaPernoctacion).toFixed(2));
   const totalPagar = Number((subtotal + totalImpuestos).toFixed(2));
 
   return (
@@ -148,7 +231,7 @@ function PriceBreakdownBox({
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[11px] font-bold uppercase tracking-wider ttext-muted-foreground">{tx("Desglose del precio")}</span>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{tx("Desglose del precio")}</span>
             {ivaPct === 8 && (
               <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300">
                 {tx("IVA 8% tarifa feriado")}
@@ -156,12 +239,12 @@ function PriceBreakdownBox({
             )}
           </div>
           <div className="flex items-baseline gap-1 mt-0.5">
-            <span className="text-xs ttext-muted-foreground font-medium">{tx("Precio")}</span>
+            <span className="text-xs text-muted-foreground font-medium">{tx("Precio base")}</span>
             <span className="text-xl font-black text-foreground tracking-tight">US${subtotal.toFixed(2)}</span>
-            {n > 1 && <span className="text-[11px] ttext-muted-foreground">({n} {tx("noches")})</span>}
+            {n > 1 && <span className="text-[11px] text-muted-foreground">({n} {tx("noches")})</span>}
           </div>
-          <p className="text-[11px] font-semibold ttext-muted-foreground mt-0.5">
-            + US${totalImpuestos.toFixed(2)} {tx("de impuestos")} ({ivaPct}% IVA{hasService10 ? " + 10% Serv." : ""})
+          <p className="text-[11px] font-semibold text-muted-foreground mt-0.5">
+            + US${totalImpuestos.toFixed(2)} {tx("de impuestos y tasas")} ({ivaPct}% IVA{hasService10 ? " + 10% Serv." : ""} + $2.50/n Tasa Pernoctación)
           </p>
         </div>
         {showToggle && (
@@ -177,7 +260,7 @@ function PriceBreakdownBox({
       </div>
 
       {expanded && (
-        <div className="mt-3 pt-3 border-t border-border space-y-2.5 text-xs ttext-muted-foreground">
+        <div className="mt-3 pt-3 border-t border-border space-y-2.5 text-xs text-muted-foreground">
           <div className="flex items-center gap-1.5 font-bold text-foreground text-[11px]">
             <span>{tx("Detalle de impuestos y tasas")}</span>
           </div>
@@ -187,7 +270,7 @@ function PriceBreakdownBox({
               <span>{tx("Impuestos y cargos")}: US${totalImpuestos.toFixed(2)}</span>
             </div>
 
-            <div className="flex justify-between items-center ttext-muted-foreground">
+            <div className="flex justify-between items-center text-muted-foreground">
               <span>
                 {ivaPct}% IVA {ivaPct === 8 ? `(${decretoCfg.decretoNombre})` : ""}
               </span>
@@ -200,11 +283,18 @@ function PriceBreakdownBox({
                 <span className="font-mono font-bold">US${servicio.toFixed(2)}</span>
               </div>
             ) : (
-              <div className="flex justify-between items-center ttext-muted-foreground italic text-[11px]">
+              <div className="flex justify-between items-center text-muted-foreground italic text-[11px]">
                 <span>{tx("10% Servicio turístico (no aplica)")}</span>
                 <span className="font-mono">US$0.00</span>
               </div>
             )}
+
+            <div className="flex justify-between items-center text-muted-foreground">
+              <span>
+                {tx("Tasa de Pernoctación Turística Municipal (GAD Manta)")} ({n} {n === 1 ? tx("noche") : tx("noches")} × $2.50)
+              </span>
+              <span className="font-mono font-bold text-foreground">US${tasaPernoctacion.toFixed(2)}</span>
+            </div>
           </div>
 
           <div className="flex justify-between items-center pt-1 font-bold text-foreground text-sm border-t border-border">
@@ -275,14 +365,14 @@ function SearchBar({
       {/* ─── Selector de Destino Moderno (Solid Clean Popover) ─── */}
       <div className="flex-1 min-w-0 relative" ref={popoverRef}>
         <div className="mb-1">
-          <label className="text-[10px] font-bold uppercase tracking-wider ttext-muted-foreground flex items-center gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
             <span>📍</span>
-            <span>{tx("¿A dónde vas en Manta?")}</span>
+            <span>{tx("¿Cerca de dónde necesitas estar?")}</span>
           </label>
         </div>
 
         <div className="relative">
-          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none ttext-muted-foreground">
+          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-muted-foreground">
             <span className="text-sm">🔍</span>
           </div>
 
@@ -303,15 +393,15 @@ function SearchBar({
                 setIsPopOpen(false);
               }
             }}
-            placeholder={tx("Parroquia, playa o sector de Manta...")}
-            className="w-full pl-8 pr-8 py-2.5 rounded-xl border border-border bg-background hover:bg-card focus:bg-card text-sm font-semibold text-foreground placeholder:ttext-muted-foreground outline-none transition-all focus:ring-2 focus:ring-amber-500/25 focus:border-amber-400 cursor-pointer shadow-2xs"
+            placeholder={tx("Aeropuerto, Terminal, Playa Murciélago, Mall o nombre de hotel...")}
+            className="w-full pl-8 pr-8 py-2.5 rounded-xl border border-border bg-background hover:bg-card focus:bg-card text-sm font-semibold text-foreground placeholder:text-muted-foreground outline-none transition-all focus:ring-2 focus:ring-amber-500/25 focus:border-amber-400 cursor-pointer shadow-2xs"
           />
 
           {params.destination && (
             <button
               type="button"
               onClick={handleClear}
-              className="absolute inset-y-0 right-0 pr-2.5 flex items-center ttext-muted-foreground hover:text-foreground cursor-pointer text-xs font-bold"
+              className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-muted-foreground hover:text-foreground cursor-pointer text-xs font-bold"
               title={tx("Borrar filtro de destino")}
             >
               ✕
@@ -334,14 +424,14 @@ function SearchBar({
                     {tx("116 alojamientos")}
                   </span>
                 </div>
-                <p className="text-[11px] ttext-muted-foreground mt-0.5">
+                <p className="text-[11px] text-muted-foreground mt-0.5">
                   {tx("Elige una parroquia oficial o una playa turística destacada")}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsPopOpen(false)}
-                className="w-7 h-7 rounded-full bg-muted hover:bg-slate-200 ttext-muted-foreground hover:text-foreground text-xs flex items-center justify-center cursor-pointer transition-colors"
+                className="w-7 h-7 rounded-full bg-muted hover:bg-slate-200 text-muted-foreground hover:text-foreground text-xs flex items-center justify-center cursor-pointer transition-colors"
                 title={tx("Cerrar")}
               >
                 ✕
@@ -391,7 +481,7 @@ function SearchBar({
                 className={`py-1 px-2.5 rounded-full whitespace-nowrap transition-all cursor-pointer font-semibold flex items-center gap-1 text-[11px] ${
                   activeTab === "parroquias"
                     ? "bg-slate-900 text-white shadow-xs"
-                    : "bg-card ttext-muted-foreground border border-border hover:bg-muted"
+                    : "bg-card text-muted-foreground border border-border hover:bg-muted"
                 }`}
               >
                 <span>🏛️</span>
@@ -403,7 +493,7 @@ function SearchBar({
                 className={`py-1 px-2.5 rounded-full whitespace-nowrap transition-all cursor-pointer font-semibold flex items-center gap-1 text-[11px] ${
                   activeTab === "sectores"
                     ? "bg-slate-900 text-white shadow-xs"
-                    : "bg-card ttext-muted-foreground border border-border hover:bg-muted"
+                    : "bg-card text-muted-foreground border border-border hover:bg-muted"
                 }`}
               >
                 <span>🏖️</span>
@@ -415,7 +505,7 @@ function SearchBar({
                 className={`py-1 px-2.5 rounded-full whitespace-nowrap transition-all cursor-pointer font-semibold flex items-center gap-1 text-[11px] ${
                   activeTab === "todo"
                     ? "bg-slate-900 text-white shadow-xs"
-                    : "bg-card ttext-muted-foreground border border-border hover:bg-muted"
+                    : "bg-card text-muted-foreground border border-border hover:bg-muted"
                 }`}
               >
                 <span>⭐</span>
@@ -442,12 +532,12 @@ function SearchBar({
                             {p.name}
                           </span>
                         </div>
-                        <span className="text-[10px] font-semibold ttext-muted-foreground bg-muted px-1.5 py-0.2 rounded-md">
+                        <span className="text-[10px] font-semibold text-muted-foreground bg-muted px-1.5 py-0.2 rounded-md">
                           {p.count} {tx("hot.")}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-1 text-[10px]">
-                        <span className="ttext-muted-foreground truncate max-w-[160px]">{tx(p.desc)}</span>
+                        <span className="text-muted-foreground truncate max-w-[160px]">{tx(p.desc)}</span>
                         <span
                           className={`text-[8px] font-bold px-1.5 py-0.2 rounded uppercase shrink-0 ${
                             p.type.includes("Rural")
@@ -480,12 +570,12 @@ function SearchBar({
                             {s.name}
                           </span>
                         </div>
-                        <span className="text-[10px] font-semibold ttext-muted-foreground bg-muted px-1.5 py-0.2 rounded-md">
+                        <span className="text-[10px] font-semibold text-muted-foreground bg-muted px-1.5 py-0.2 rounded-md">
                           {s.count} {tx("hot.")}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-1 text-[10px]">
-                        <span className="ttext-muted-foreground truncate max-w-[160px]">{tx(s.desc)}</span>
+                        <span className="text-muted-foreground truncate max-w-[160px]">{tx(s.desc)}</span>
                         <span className="text-[8px] font-bold px-1.5 py-0.2 rounded uppercase shrink-0 bg-amber-50 text-amber-800 border border-amber-200">
                           {tx(s.badge)}
                         </span>
@@ -502,7 +592,7 @@ function SearchBar({
                     🌊
                   </div>
                   <p className="font-bold text-foreground text-xs">{tx("Catálogo Completo de Manta")}</p>
-                  <p className="text-[11px] ttext-muted-foreground max-w-xs mx-auto leading-relaxed">
+                  <p className="text-[11px] text-muted-foreground max-w-xs mx-auto leading-relaxed">
                     {tx("Visualiza los 116 hoteles, hostales y hosterías registrados en las 7 parroquias del cantón.")}
                   </p>
                   <button
@@ -517,7 +607,7 @@ function SearchBar({
             </div>
 
             {/* Pie del Popover */}
-            <div className="px-4 py-2 bg-background border-t border-border flex items-center justify-between text-[10px] ttext-muted-foreground">
+            <div className="px-4 py-2 bg-background border-t border-border flex items-center justify-between text-[10px] text-muted-foreground">
               <span>{tx("💡 También puedes escribir directamente el nombre del sector")}</span>
               {params.destination && (
                 <button
@@ -539,7 +629,7 @@ function SearchBar({
       {/* ─── Fechas (Llegada & Salida) ─── */}
       <div className="grid grid-cols-2 gap-2 md:flex md:gap-2">
         <div className="min-w-0 sm:w-32">
-          <label className="block text-[10px] font-bold uppercase tracking-wider mb-1 ttext-muted-foreground text-left flex items-center gap-1">
+          <label className="block text-[10px] font-bold uppercase tracking-wider mb-1 text-muted-foreground text-left flex items-center gap-1">
             <span>📅</span>
             <span>{tx("Llegada")}</span>
           </label>
@@ -560,7 +650,7 @@ function SearchBar({
         </div>
 
         <div className="min-w-0 sm:w-32">
-          <label className="block text-[10px] font-bold uppercase tracking-wider mb-1 ttext-muted-foreground text-left flex items-center gap-1">
+          <label className="block text-[10px] font-bold uppercase tracking-wider mb-1 text-muted-foreground text-left flex items-center gap-1">
             <span>📅</span>
             <span>{tx("Salida")}</span>
           </label>
@@ -577,7 +667,7 @@ function SearchBar({
 
       {/* ─── Huéspedes ─── */}
       <div className="min-w-0 md:w-32">
-        <label className="block text-[10px] font-bold uppercase tracking-wider mb-1 ttext-muted-foreground text-left flex items-center gap-1">
+        <label className="block text-[10px] font-bold uppercase tracking-wider mb-1 text-muted-foreground text-left flex items-center gap-1">
           <span>👥</span>
           <span>{tx("Huéspedes")}</span>
         </label>
@@ -721,7 +811,7 @@ function AccountView({
       <div className="flex items-center justify-between gap-4 mb-6">
         <button
           onClick={onBack}
-          className="text-xs sm:text-sm font-semibold ttext-muted-foreground hover:text-foreground transition-colors flex items-center gap-1.5 cursor-pointer"
+          className="text-xs sm:text-sm font-semibold text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1.5 cursor-pointer"
         >
           <span>←</span>
           <span>{tx("Volver a buscar hoteles")}</span>
@@ -753,15 +843,15 @@ function AccountView({
                   {tx("Cuenta de prueba local")}
                 </span>
               </div>
-              <p className="text-xs ttext-muted-foreground mt-0.5">{user.email} · {profile.phone}</p>
-              <p className="text-[11px] ttext-muted-foreground mt-1">
+              <p className="text-xs text-muted-foreground mt-0.5">{user.email} · {profile.phone}</p>
+              <p className="text-[11px] text-muted-foreground mt-1">
                 {tx("Reserva directa oficial · Sin sobreprecios ni cargos ocultos de intermediarios")}
               </p>
             </div>
           </div>
 
           <div className="flex sm:flex-col items-center sm:items-end justify-between w-full sm:w-auto gap-2 bg-background sm:bg-transparent p-3 sm:p-0 rounded-xl">
-            <span className="text-[11px] ttext-muted-foreground uppercase tracking-wider font-semibold">{tx("Resumen de cuenta")}</span>
+            <span className="text-[11px] text-muted-foreground uppercase tracking-wider font-semibold">{tx("Resumen de cuenta")}</span>
             <div className="flex items-center gap-3 text-xs">
               <span className="font-bold text-foreground font-mono">{allList.length} reservas</span>
               <span className="text-slate-300">|</span>
@@ -786,7 +876,7 @@ function AccountView({
               className={`px-3.5 py-2 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
                 activeTab === t.id
                   ? "bg-slate-900 text-white shadow-xs"
-                  : "ttext-muted-foreground hover:bg-muted hover:text-foreground"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
               }`}
             >
               <span>{t.label}</span>
@@ -815,21 +905,21 @@ function AccountView({
                   className="w-full py-2.5 flex items-center justify-between text-left hover:text-amber-600 transition-colors cursor-pointer group"
                 >
                   <span className="text-foreground font-medium group-hover:text-amber-600">{tx("Mis reservas y viajes en Manta")}</span>
-                  <span className="ttext-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
+                  <span className="text-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
                 </button>
                 <button
                   onClick={() => setActiveTab("reservations")}
                   className="w-full py-2.5 flex items-center justify-between text-left hover:text-amber-600 transition-colors cursor-pointer group"
                 >
                   <span className="text-foreground font-medium group-hover:text-amber-600">{tx("Vouchers y comprobantes de reserva")}</span>
-                  <span className="ttext-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
+                  <span className="text-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
                 </button>
                 <button
                   onClick={onBack}
                   className="w-full py-2.5 flex items-center justify-between text-left hover:text-amber-600 transition-colors cursor-pointer group"
                 >
                   <span className="text-foreground font-medium group-hover:text-amber-600">{tx("Explorar alojamientos en Manta")}</span>
-                  <span className="ttext-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
+                  <span className="text-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
                 </button>
               </div>
             </div>
@@ -850,21 +940,21 @@ function AccountView({
                   className="w-full py-2.5 flex items-center justify-between text-left hover:text-amber-600 transition-colors cursor-pointer group"
                 >
                   <span className="text-foreground font-medium group-hover:text-amber-600">{tx("Datos personales (Cédula / Pasaporte)")}</span>
-                  <span className="ttext-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
+                  <span className="text-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
                 </button>
                 <button
                   onClick={() => setActiveTab("personal")}
                   className="w-full py-2.5 flex items-center justify-between text-left hover:text-amber-600 transition-colors cursor-pointer group"
                 >
                   <span className="text-foreground font-medium group-hover:text-amber-600">{tx("Teléfono y WhatsApp de confirmación")}</span>
-                  <span className="ttext-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
+                  <span className="text-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
                 </button>
                 <button
                   onClick={() => setActiveTab("personal")}
                   className="w-full py-2.5 flex items-center justify-between text-left hover:text-amber-600 transition-colors cursor-pointer group"
                 >
                   <span className="text-foreground font-medium group-hover:text-amber-600">{tx("Preferencias de cama y habitación")}</span>
-                  <span className="ttext-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
+                  <span className="text-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
                 </button>
               </div>
             </div>
@@ -885,21 +975,21 @@ function AccountView({
                   className="w-full py-2.5 flex items-center justify-between text-left hover:text-amber-600 transition-colors cursor-pointer group"
                 >
                   <span className="text-foreground font-medium group-hover:text-amber-600">{tx("Datos tributarios (RUC / Cédula)")}</span>
-                  <span className="ttext-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
+                  <span className="text-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
                 </button>
                 <button
                   onClick={() => setActiveTab("billing")}
                   className="w-full py-2.5 flex items-center justify-between text-left hover:text-amber-600 transition-colors cursor-pointer group"
                 >
                   <span className="text-foreground font-medium group-hover:text-amber-600">{tx("Razón Social y Domicilio fiscal")}</span>
-                  <span className="ttext-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
+                  <span className="text-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
                 </button>
                 <button
                   onClick={() => setActiveTab("billing")}
                   className="w-full py-2.5 flex items-center justify-between text-left hover:text-amber-600 transition-colors cursor-pointer group"
                 >
                   <span className="text-foreground font-medium group-hover:text-amber-600">{tx("Emisión en recepción del alojamiento")}</span>
-                  <span className="ttext-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
+                  <span className="text-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
                 </button>
               </div>
             </div>
@@ -910,7 +1000,7 @@ function AccountView({
                 <h3 className="font-bold text-foreground text-base">
                   {tx("Cobro y pagos")}
                 </h3>
-                <span className="text-[10px] font-bold ttext-muted-foreground bg-muted px-2 py-0.5 rounded">
+                <span className="text-[10px] font-bold text-muted-foreground bg-muted px-2 py-0.5 rounded">
                   {tx("Registro local")}
                 </span>
               </div>
@@ -920,21 +1010,21 @@ function AccountView({
                   className="w-full py-2.5 flex items-center justify-between text-left hover:text-amber-600 transition-colors cursor-pointer group"
                 >
                   <span className="text-foreground font-medium group-hover:text-amber-600">{tx("Cobros registrados en mis reservas")}</span>
-                  <span className="ttext-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
+                  <span className="text-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
                 </button>
                 <button
                   onClick={() => setActiveTab("payments")}
                   className="w-full py-2.5 flex items-center justify-between text-left hover:text-amber-600 transition-colors cursor-pointer group"
                 >
                   <span className="text-foreground font-medium group-hover:text-amber-600">{tx("Método registrado por recepción")}</span>
-                  <span className="ttext-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
+                  <span className="text-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
                 </button>
                 <button
                   onClick={() => setActiveTab("payments")}
                   className="w-full py-2.5 flex items-center justify-between text-left hover:text-amber-600 transition-colors cursor-pointer group"
                 >
                   <span className="text-foreground font-medium group-hover:text-amber-600">{tx("Historial de cobros de prueba")}</span>
-                  <span className="ttext-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
+                  <span className="text-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
                 </button>
               </div>
             </div>
@@ -955,21 +1045,21 @@ function AccountView({
                   className="w-full py-2.5 flex items-center justify-between text-left hover:text-amber-600 transition-colors cursor-pointer group"
                 >
                   <span className="text-foreground font-medium group-hover:text-amber-600">{tx("116 Alojamientos y validados")}</span>
-                  <span className="ttext-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
+                  <span className="text-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
                 </button>
                 <button
                   onClick={() => setActiveTab("about")}
                   className="w-full py-2.5 flex items-center justify-between text-left hover:text-amber-600 transition-colors cursor-pointer group"
                 >
                   <span className="text-foreground font-medium group-hover:text-amber-600">{tx("Modelo directo sin comisiones abusivas")}</span>
-                  <span className="ttext-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
+                  <span className="text-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
                 </button>
                 <button
                   onClick={() => setActiveTab("billing")}
                   className="w-full py-2.5 flex items-center justify-between text-left hover:text-amber-600 transition-colors cursor-pointer group"
                 >
                   <span className="text-foreground font-medium group-hover:text-amber-600">{tx("Comprobantes digitales y liquidación de reserva")}</span>
-                  <span className="ttext-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
+                  <span className="text-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
                 </button>
               </div>
             </div>
@@ -980,7 +1070,7 @@ function AccountView({
                 <h3 className="font-bold text-foreground text-base">
                   {tx("Asistencia al huésped")}
                 </h3>
-                <span className="text-[10px] font-bold ttext-muted-foreground bg-muted px-2 py-0.5 rounded">
+                <span className="text-[10px] font-bold text-muted-foreground bg-muted px-2 py-0.5 rounded">
                   {tx("Cantón Manta")}
                 </span>
               </div>
@@ -1006,7 +1096,7 @@ function AccountView({
                   className="w-full py-2.5 flex items-center justify-between text-left hover:text-amber-600 transition-colors cursor-pointer group"
                 >
                   <span className="text-foreground font-medium group-hover:text-amber-600">{tx("Consultar reservas y comprobantes")}</span>
-                  <span className="ttext-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
+                  <span className="text-muted-foreground group-hover:translate-x-1 transition-transform">→</span>
                 </button>
               </div>
             </div>
@@ -1036,7 +1126,7 @@ function AccountView({
                   className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
                     resFilter === f.id
                       ? "bg-amber-500 text-slate-950 font-bold shadow-xs"
-                      : "ttext-muted-foreground hover:bg-muted"
+                      : "text-muted-foreground hover:bg-muted"
                   }`}
                 >
                   {f.label} ({f.id === "all" ? allList.length : allList.filter(reservation => getReservationStatus(reservation) === f.id).length})
@@ -1044,7 +1134,7 @@ function AccountView({
               ))}
             </div>
 
-            <span className="text-xs ttext-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               Mostrando {filteredReservations.length} de {allList.length} reservas
             </span>
           </div>
@@ -1062,13 +1152,13 @@ function AccountView({
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             <p className="font-bold text-foreground text-base">{res.hotel}</p>
-                            <p className="text-xs ttext-muted-foreground font-medium">{tx(res.city)} · {tx(res.room)}</p>
+                            <p className="text-xs text-muted-foreground font-medium">{tx(res.city)} · {tx(res.room)}</p>
                           </div>
                           <span className="mono text-[10px] px-2.5 py-1 rounded-full uppercase font-bold tracking-wider" style={{ background: st.bg, color: st.color }}>
                             {tx(st.label)}
                           </span>
                         </div>
-                        <p className="text-xs ttext-muted-foreground mt-2 flex items-center gap-2">
+                        <p className="text-xs text-muted-foreground mt-2 flex items-center gap-2">
                           <span>📅 {fmtDateShort(res.checkIn)} → {fmtDateShort(res.checkOut)}</span>
                           <span>·</span>
                           <span>🌙 {res.nights} noche{res.nights > 1 ? "s" : ""}</span>
@@ -1077,7 +1167,7 @@ function AccountView({
 
                       <div className="flex items-center justify-between mt-4 pt-3 border-t" style={{ borderColor: "var(--muted)" }}>
                         <div>
-                          <p className="text-[10px] ttext-muted-foreground uppercase tracking-wider font-semibold">{tx("Código de reserva")}</p>
+                          <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">{tx("Código de reserva")}</p>
                           <p className="font-mono text-sm font-bold text-foreground break-all">{res.id}</p>
                           <p className="text-xs text-muted-foreground">{tx(getPaymentLabel(res))}</p>
                           <RequestDeadline reservation={res} />
@@ -1135,7 +1225,7 @@ function AccountView({
             <h3 className="font-bold text-foreground text-lg" style={{ fontFamily: "DM Serif Display, serif" }}>
               {tx("Datos Personales del Huésped")}
             </h3>
-            <p className="text-xs ttext-muted-foreground mt-0.5">
+            <p className="text-xs text-muted-foreground mt-0.5">
               {tx("Esta información agiliza la validación de tu reserva en la recepción de los hoteles de Manta.")}
             </p>
           </div>
@@ -1187,7 +1277,7 @@ function AccountView({
                   type="email"
                   value={profile.email}
                   disabled
-                  className="w-full px-3 py-2 text-sm border rounded-xl bg-background ttext-muted-foreground cursor-not-allowed"
+                  className="w-full px-3 py-2 text-sm border rounded-xl bg-background text-muted-foreground cursor-not-allowed"
                   style={{ borderColor: "var(--border)" }}
                 />
               </div>
@@ -1259,7 +1349,7 @@ function AccountView({
                 {tx("15% IVA")}
               </span>
             </div>
-            <p className="text-xs ttext-muted-foreground mt-1">
+            <p className="text-xs text-muted-foreground mt-1">
               <strong>{tx("El establecimiento recibe tus datos verificados para agilizar la validación de tu reserva.")}</strong> Guarda aquí tus datos para que el hotel emita tus comprobantes de estancia a tu nombre o empresa.
             </p>
           </div>
@@ -1366,14 +1456,14 @@ function AccountView({
                 <h3 className="font-bold text-foreground text-xl sm:text-2xl" style={{ fontFamily: "DM Serif Display, serif" }}>
                   {tx("Acerca de AlojaManta")}
                 </h3>
-                <p className="text-xs sm:text-sm ttext-muted-foreground mt-0.5">
+                <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
                   {tx("Red oficial de comercialización directa y formalización hotelera del Cantón Manta.")}
                 </p>
               </div>
             </div>
           </div>
 
-          <div className="space-y-4 text-xs sm:text-sm ttext-muted-foreground leading-relaxed">
+          <div className="space-y-4 text-xs sm:text-sm text-muted-foreground leading-relaxed">
             <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 text-foreground">
               <h4 className="font-bold text-amber-950 text-sm mb-1 flex items-center gap-1.5">
                 <span>🏛️</span>
@@ -1390,7 +1480,7 @@ function AccountView({
                   <span className="text-base">🏨</span>
                   <span>{tx("116 Alojamientos")}</span>
                 </div>
-                <p className="text-xs ttext-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {tx("Integra hoteles, hostales, hosterías y residencias turísticas legalmente registradas e inspeccionadas en Barbasquillo, El Murciélago, Tarqui, Los Esteros, San Mateo y Santa Marianita.")}
                 </p>
               </div>
@@ -1400,7 +1490,7 @@ function AccountView({
                   <span className="text-base">💰</span>
                   <span>{tx("0% Sobreprecio de Intermediarios")}</span>
                 </div>
-                <p className="text-xs ttext-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {tx("Elimina el sobreprecio del 18% al 20% habitual de las agencias de viajes online (OTAs) internacionales. La tarifa que pagas va íntegramente a dinamizar el sector hotelero local.")}
                 </p>
               </div>
@@ -1410,7 +1500,7 @@ function AccountView({
                   <span className="text-base">🏛️</span>
                   <span>{tx("Comprobante de Reserva y Liquidación")}</span>
                 </div>
-                <p className="text-xs ttext-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {tx("La solicitud requiere aceptación del hotel. El resumen de reserva no acredita el pago ni sustituye una factura.")}
                 </p>
               </div>
@@ -1420,7 +1510,7 @@ function AccountView({
                   <span className="text-base">📱</span>
                   <span>{tx("Confirmación Digital Inmediata")}</span>
                 </div>
-                <p className="text-xs ttext-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {tx("Cada reserva genera un voucher oficial con código de confirmación y token de verificación instantáneo para recepción sin trámites engorrosos ni papeleo innecesario.")}
                 </p>
               </div>
@@ -1428,7 +1518,7 @@ function AccountView({
 
             <div className="border-t pt-4 border-border">
               <h4 className="font-bold text-foreground text-xs sm:text-sm mb-1.5">{tx("Compromiso con el Huésped y la Ciudad")}</h4>
-              <p className="text-xs ttext-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {tx("Al reservar mediante AlojaManta, aseguras un trato directo con los anfitriones y hoteleros de Manta, políticas de cancelación claras, seguridad en tus pagos digitales y el respaldo de establecimientos que cumplen con los estándares de hospitalidad del puerto manabita.")}
               </p>
             </div>
@@ -1483,21 +1573,21 @@ function AboutModal({
               <h3 className="font-bold text-foreground text-lg" style={{ fontFamily: "DM Serif Display, serif" }}>
                 {tx("Acerca de AlojaManta")}
               </h3>
-              <p className="text-xs ttext-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {tx("Red oficial de reservas directas y formalización hotelera del Cantón Manta")}
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-full border border-border flex items-center justify-center ttext-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer text-sm"
+            className="w-8 h-8 rounded-full border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer text-sm"
           >
             ✕
           </button>
         </div>
 
         {/* Content */}
-        <div className="p-6 overflow-y-auto space-y-5 text-xs ttext-muted-foreground leading-relaxed">
+        <div className="p-6 overflow-y-auto space-y-5 text-xs text-muted-foreground leading-relaxed">
           {/* Banner */}
           <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 text-foreground">
             <h4 className="font-bold text-amber-950 text-sm mb-1 flex items-center gap-1.5">
@@ -1516,7 +1606,7 @@ function AboutModal({
                 <span className="text-base">🏨</span>
                 <span>{tx("116 Establecimientos Registrados")}</span>
               </div>
-              <p className="text-[11px] ttext-muted-foreground">
+              <p className="text-[11px] text-muted-foreground">
                 {tx("Catastro completo de hoteles, hostales, hosterías y departamentos en Barbasquillo, El Murciélago, Tarqui, Los Esteros, San Mateo y Santa Marianita.")}
               </p>
             </div>
@@ -1526,7 +1616,7 @@ function AboutModal({
                 <span className="text-base">💰</span>
                 <span>{tx("0% Comisión de Intermediación (OTA)")}</span>
               </div>
-              <p className="text-[11px] ttext-muted-foreground">
+              <p className="text-[11px] text-muted-foreground">
                 {tx("A diferencia de portales foráneos que cobran entre el 18% y 20% al hotelero, aquí se garantiza la tarifa más competitiva y el dinero dinamiza directamente la economía local.")}
               </p>
             </div>
@@ -1536,7 +1626,7 @@ function AboutModal({
                 <span className="text-base">🏛️</span>
                 <span>{tx("Comprobante Oficial de Reserva")}</span>
               </div>
-              <p className="text-[11px] ttext-muted-foreground">
+              <p className="text-[11px] text-muted-foreground">
                 {tx("El comprobante oficial con 15% de IVA y detalle de reserva certifica tu estancia y pago anticipado.")}
               </p>
             </div>
@@ -1546,7 +1636,7 @@ function AboutModal({
                 <span className="text-base">📲</span>
                 <span>{tx("Vouchers con Código de Confirmación")}</span>
               </div>
-              <p className="text-[11px] ttext-muted-foreground">
+              <p className="text-[11px] text-muted-foreground">
                 {tx("Confirmación instantánea con código de reserva único descargable en PDF o guardado en tu cuenta para un registro ágil en recepción.")}
               </p>
             </div>
@@ -1556,7 +1646,7 @@ function AboutModal({
           <div className="p-4 rounded-xl border border-border bg-card flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div>
               <p className="font-bold text-foreground text-xs">{tx("Mesa de Asistencia Turística Manta")}</p>
-              <p className="text-[11px] ttext-muted-foreground">{tx("Atención directa para consultas de reserva y orientación en el cantón.")}</p>
+              <p className="text-[11px] text-muted-foreground">{tx("Atención directa para consultas de reserva y orientación en el cantón.")}</p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <a
@@ -1581,7 +1671,7 @@ function AboutModal({
 
         {/* Footer */}
         <div className="px-6 py-3 border-t bg-background flex items-center justify-between text-xs" style={{ borderColor: "var(--border)" }}>
-          <span className="ttext-muted-foreground">{tx("Cantón Manta · Manabí · Ecuador")}</span>
+          <span className="text-muted-foreground">{tx("Cantón Manta · Manabí · Ecuador")}</span>
           <div className="flex items-center gap-2">
             <button
               onClick={onClose}
@@ -1623,21 +1713,21 @@ function LegalModal({ onClose }: { onClose: () => void }) {
               <h3 className="font-bold text-foreground text-lg" style={{ fontFamily: "DM Serif Display, serif" }}>
                 {tx("Términos del Servicio y Privacidad LOPDP")}
               </h3>
-              <p className="text-xs ttext-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {tx("Normativa tributaria y condiciones de reserva en AlojaManta")}
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-full border border-border flex items-center justify-center ttext-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer text-sm"
+            className="w-8 h-8 rounded-full border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer text-sm"
           >
             ✕
           </button>
         </div>
 
         {/* Content */}
-        <div className="p-6 overflow-y-auto space-y-4 text-xs ttext-muted-foreground leading-relaxed">
+        <div className="p-6 overflow-y-auto space-y-4 text-xs text-muted-foreground leading-relaxed">
           <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200 text-foreground">
             <h4 className="font-bold text-blue-950 text-sm mb-1 flex items-center gap-1.5">
               <span>🧾</span>
@@ -1651,21 +1741,21 @@ function LegalModal({ onClose }: { onClose: () => void }) {
           <div className="space-y-3">
             <div className="border border-border rounded-xl p-3.5 bg-background/50">
               <h5 className="font-bold text-foreground mb-1">{tx("1. Datos Tributarios Requeridos")}</h5>
-              <p className="text-[11px] ttext-muted-foreground">
+              <p className="text-[11px] text-muted-foreground">
                 {tx("Puedes registrar previamente tu documento de identidad, nombres completos y correo electrónico desde la pestaña \"Comprobantes y Contacto\" de tu cuenta para agilizar tu registro en recepción.")}
               </p>
             </div>
 
             <div className="border border-border rounded-xl p-3.5 bg-background/50">
               <h5 className="font-bold text-foreground mb-1">{tx("2. Cancelación y Modificaciones")}</h5>
-              <p className="text-[11px] ttext-muted-foreground">
+              <p className="text-[11px] text-muted-foreground">
                 {tx("Las políticas de cancelación son transparentes y fijadas por cada establecimiento. Puedes anular o reprogramar tu estancia directamente desde \"Mis Reservas\" o comunicándote con el hotel a través de los canales de asistencia autorizados.")}
               </p>
             </div>
 
             <div className="border border-border rounded-xl p-3.5 bg-background/50">
               <h5 className="font-bold text-foreground mb-1">{tx("3. Protección y Privacidad de Datos")}</h5>
-              <p className="text-[11px] ttext-muted-foreground">
+              <p className="text-[11px] text-muted-foreground">
                 {tx("Tus datos personales y de pago se procesan bajo protocolos cifrados y no son compartidos con terceros comerciales ajenos a la estancia hotelera contratada.")}
               </p>
             </div>
@@ -1731,11 +1821,11 @@ function ConsultReservationModal({
                 Manta 2026
               </span>
             </div>
-            <p className="text-xs ttext-muted-foreground mt-0.5">
+            <p className="text-xs text-muted-foreground mt-0.5">
               {tx("Busca por código de confirmación (ej: RES-4821), correo o nombre del titular")}
             </p>
           </div>
-          <button onClick={onClose} className="text-2xl ttext-muted-foreground hover:text-foreground cursor-pointer">×</button>
+          <button onClick={onClose} className="text-2xl text-muted-foreground hover:text-foreground cursor-pointer">×</button>
         </div>
 
         {/* Search input */}
@@ -1750,15 +1840,15 @@ function ConsultReservationModal({
               style={{ borderColor: "var(--border)" }}
               autoFocus
             />
-            <span className="absolute left-3.5 top-3 ttext-muted-foreground text-sm">🔍</span>
+            <span className="absolute left-3.5 top-3 text-muted-foreground text-sm">🔍</span>
             {query && (
-              <button onClick={() => setQuery("")} className="absolute right-3 top-2.5 text-xs ttext-muted-foreground hover:ttext-muted-foreground cursor-pointer">
+              <button onClick={() => setQuery("")} className="absolute right-3 top-2.5 text-xs text-muted-foreground hover:text-muted-foreground cursor-pointer">
                 {tx("Limpiar")}
               </button>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-1.5 mt-2.5 text-xs">
-            <span className="ttext-muted-foreground">{tx("Códigos rápidos para probar:")}</span>
+            <span className="text-muted-foreground">{tx("Códigos rápidos para probar:")}</span>
             {["RES-4821", "RES-5103", "RES-3970", "RES-7720", "RES-8941"].map(c => (
               <button
                 key={c}
@@ -1790,33 +1880,33 @@ function ConsultReservationModal({
                       <p className="text-xs font-semibold text-foreground mt-0.5">{res.hotel} · {tx(res.city)}</p>
                     </div>
                     <div className="text-left sm:text-right">
-                      <p className="text-xs ttext-muted-foreground">{tx("Importe de la reserva")}</p>
+                      <p className="text-xs text-muted-foreground">{tx("Importe de la reserva")}</p>
                       <p className="font-bold text-base text-amber-600">{fmt(res.total)}</p>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 py-2.5 text-xs ttext-muted-foreground">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 py-2.5 text-xs text-muted-foreground">
                     <div>
-                      <p className="ttext-muted-foreground text-[10px]">{tx("Huésped Titular")}</p>
+                      <p className="text-muted-foreground text-[10px]">{tx("Huésped Titular")}</p>
                       <p className="font-medium truncate">{res.guestName}</p>
                     </div>
                     <div>
-                      <p className="ttext-muted-foreground text-[10px]">{tx("Tipo de Habitación")}</p>
+                      <p className="text-muted-foreground text-[10px]">{tx("Tipo de Habitación")}</p>
                       <p className="font-medium truncate">{tx(res.room)}</p>
                     </div>
                     <div>
-                      <p className="ttext-muted-foreground text-[10px]">{tx("Fechas")}</p>
+                      <p className="text-muted-foreground text-[10px]">{tx("Fechas")}</p>
                       <p className="font-medium">{fmtDateShort(res.checkIn)} → {fmtDateShort(res.checkOut)}</p>
                     </div>
                     <div>
-                      <p className="ttext-muted-foreground text-[10px]">{tx("Duración")}</p>
+                      <p className="text-muted-foreground text-[10px]">{tx("Duración")}</p>
                       <p className="font-medium">{res.nights} noche{res.nights > 1 ? "s" : ""}</p>
                     </div>
                   </div>
 
                   <RequestDeadline reservation={res} />
                   <div className="flex items-center justify-between pt-2.5 border-t gap-2" style={{ borderColor: "var(--muted)" }}>
-                    <span className="text-[11px] ttext-muted-foreground flex items-center gap-1">
+                    <span className="text-[11px] text-muted-foreground flex items-center gap-1">
                       <span aria-hidden="true">💳</span> <span>{tx(getPaymentLabel(res))}</span>
                     </span>
                     <div className="flex gap-2">
@@ -1850,7 +1940,7 @@ function ConsultReservationModal({
             <div className="text-center py-12">
               <span className="text-4xl block mb-2">🔍</span>
               <p className="font-bold text-foreground">{tx("No encontramos reservas con ese término")}</p>
-              <p className="text-xs ttext-muted-foreground max-w-sm mx-auto mt-1">
+              <p className="text-xs text-muted-foreground max-w-sm mx-auto mt-1">
                 {tx("Verifica haber escrito correctamente tu código de confirmación (ej: RES-4821) o el correo con el que hiciste la reserva.")}
               </p>
             </div>
@@ -1858,7 +1948,7 @@ function ConsultReservationModal({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3 border-t bg-background flex items-center justify-between text-xs ttext-muted-foreground" style={{ borderColor: "var(--border)" }}>
+        <div className="px-6 py-3 border-t bg-background flex items-center justify-between text-xs text-muted-foreground" style={{ borderColor: "var(--border)" }}>
           <span>{tx("¿Inquietudes sobre tu estancia? Central Manta: +593 5 262 8900")}</span>
           <button onClick={onClose} className="px-4 py-1.5 bg-card border rounded-lg text-foreground font-medium hover:bg-muted cursor-pointer">
             {tx("Cerrar")}
@@ -1918,9 +2008,9 @@ function LoginModal({
             <span className="font-bold text-amber-600 text-lg" style={{ fontFamily: "DM Serif Display, serif" }}>
               AlojaManta
             </span>
-            <p className="text-xs ttext-muted-foreground">{tx("Acceso al sistema y consulta de reservas")}</p>
+            <p className="text-xs text-muted-foreground">{tx("Acceso al sistema y consulta de reservas")}</p>
           </div>
-          <button onClick={onClose} className="text-2xl ttext-muted-foreground hover:text-foreground cursor-pointer">×</button>
+          <button onClick={onClose} className="text-2xl text-muted-foreground hover:text-foreground cursor-pointer">×</button>
         </div>
 
         {/* Tab switch */}
@@ -1928,7 +2018,7 @@ function LoginModal({
           <button
             onClick={() => setTab("guest")}
             className={`flex-1 py-3 text-xs font-bold border-b-2 transition-all cursor-pointer ${
-              tab === "guest" ? "border-amber-500 text-foreground bg-card" : "border-transparent ttext-muted-foreground hover:text-foreground"
+              tab === "guest" ? "border-amber-500 text-foreground bg-card" : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
             👤 Huésped / Turista
@@ -1936,7 +2026,7 @@ function LoginModal({
           <button
             onClick={() => setTab("admin")}
             className={`flex-1 py-3 text-xs font-bold border-b-2 transition-all cursor-pointer ${
-              tab === "admin" ? "border-amber-500 text-foreground bg-card" : "border-transparent ttext-muted-foreground hover:text-foreground"
+              tab === "admin" ? "border-amber-500 text-foreground bg-card" : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
             {tx("🏨 Personal de Hotel / PMS")}
@@ -1996,7 +2086,7 @@ function LoginModal({
                 </button>
               </form>
 
-              <div className="flex items-center justify-between text-xs ttext-muted-foreground pt-1">
+              <div className="flex items-center justify-between text-xs text-muted-foreground pt-1">
                 <button
                   onClick={() => setMode(mode === "login" ? "register" : "login")}
                   className="text-amber-600 hover:underline font-medium cursor-pointer"
@@ -2013,7 +2103,7 @@ function LoginModal({
                       onClose();
                       onOpenConsult();
                     }}
-                    className="text-xs ttext-muted-foreground hover:text-amber-700 transition-colors cursor-pointer"
+                    className="text-xs text-muted-foreground hover:text-amber-700 transition-colors cursor-pointer"
                   >
                     ¿Buscas una reserva con tu código? <span className="font-semibold underline text-amber-600">{tx("Consultar aquí")}</span>
                   </button>
@@ -2022,7 +2112,7 @@ function LoginModal({
 
               {/* Acceso Rápido Demo */}
               <div className="pt-3 border-t" style={{ borderColor: "var(--muted)" }}>
-                <p className="text-[11px] ttext-muted-foreground font-semibold uppercase tracking-wider mb-2">
+                <p className="text-[11px] text-muted-foreground font-semibold uppercase tracking-wider mb-2">
                   {tx("Acceso Rápido de Prueba:")}
                 </p>
                 <button
@@ -2068,7 +2158,7 @@ function LoginModal({
                   >
                     <div>
                       <p className="text-xs font-bold text-foreground">{acc.name} <span className="text-[10px] text-amber-600 font-mono">({acc.role})</span></p>
-                      <p className="text-[11px] ttext-muted-foreground">{acc.desc}</p>
+                      <p className="text-[11px] text-muted-foreground">{acc.desc}</p>
                     </div>
                     <span className="text-xs text-amber-600 font-bold">{tx("Entrar →")}</span>
                   </button>
@@ -2142,7 +2232,9 @@ function BookingModal({
   const iva = parseFloat((base * (ivaPct / 100)).toFixed(2));
   const hasService = hotel.gravaServicio10 ?? false;
   const servicio = hasService ? parseFloat((base * 0.10).toFixed(2)) : 0;
-  const total = parseFloat((base + iva + servicio).toFixed(2));
+  // Tasa de Pernoctación Turística Municipal (GAD Manta): US$ 2.50 por noche
+  const tasaPernoctacion = parseFloat((TASA_PERNOCTACION_MANTA * nights).toFixed(2));
+  const total = parseFloat((base + iva + servicio + tasaPernoctacion).toFixed(2));
 
   const initialStep: BookingStep = user ? "details" : "auth";
   const [step, setStep] = useState<BookingStep>(initialStep);
@@ -2270,11 +2362,11 @@ function BookingModal({
             <img src={room.image} alt={tx(room.type)} className="w-14 h-10 rounded-lg object-cover flex-shrink-0" />
             <div className="flex-1 min-w-0">
               <p className="font-bold text-foreground text-sm truncate">{hotel.name}</p>
-              <p className="text-xs ttext-muted-foreground">{tx(room.type)} · {nights}n · {fmtDateShort(params.checkIn)} → {fmtDateShort(params.checkOut)}</p>
+              <p className="text-xs text-muted-foreground">{tx(room.type)} · {nights}n · {fmtDateShort(params.checkIn)} → {fmtDateShort(params.checkOut)}</p>
             </div>
             <div className="text-right flex-shrink-0">
               <p className="font-bold text-sm" style={{ color: "#f59e0b" }}>{fmt(total)}</p>
-              <p className="text-[10px] ttext-muted-foreground">{tx("IVA incl.")}</p>
+              <p className="text-[10px] text-muted-foreground">{tx("IVA incl.")}</p>
             </div>
             <button onClick={onClose} className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 text-xs" style={{ background: "var(--border)", color: "var(--muted-foreground)" }}>✕</button>
           </div>
@@ -2290,7 +2382,7 @@ function BookingModal({
                 <h3 className="font-bold text-foreground text-base" style={{ fontFamily: "DM Serif Display, serif" }}>
                   {authMode === "login" ? tx("Inicia sesión o reserva como invitado") : tx("Crea tu cuenta gratis")}
                 </h3>
-                <p className="text-xs ttext-muted-foreground mt-1">{tx("Accede con tu cuenta o reserva directamente sin necesidad de registrarte")}</p>
+                <p className="text-xs text-muted-foreground mt-1">{tx("Accede con tu cuenta o reserva directamente sin necesidad de registrarte")}</p>
               </div>
 
               {/* Guest Checkout */}
@@ -2304,7 +2396,7 @@ function BookingModal({
 
               <div className="relative flex items-center gap-2">
                 <div className="flex-1 h-px" style={{ background: "var(--border)" }} />
-                <span className="text-[11px] ttext-muted-foreground uppercase font-semibold">{tx("o accede con tu cuenta")}</span>
+                <span className="text-[11px] text-muted-foreground uppercase font-semibold">{tx("o accede con tu cuenta")}</span>
                 <div className="flex-1 h-px" style={{ background: "var(--border)" }} />
               </div>
 
@@ -2316,16 +2408,16 @@ function BookingModal({
               <form onSubmit={handleAuth} className="space-y-3">
                 {authMode === "register" && (
                   <div>
-                    <label className="block text-xs ttext-muted-foreground mb-1">{tx("Nombre completo")}</label>
+                    <label className="block text-xs text-muted-foreground mb-1">{tx("Nombre completo")}</label>
                     <input className="w-full px-3 py-2.5 rounded-lg border text-sm outline-none" style={{ borderColor: "var(--border)", color: "#1e293b" }} value={authName} onChange={e => setAuthName(e.target.value)} placeholder="María García" />
                   </div>
                 )}
                 <div>
-                  <label className="block text-xs ttext-muted-foreground mb-1">Email</label>
+                  <label className="block text-xs text-muted-foreground mb-1">Email</label>
                   <input type="email" className="w-full px-3 py-2.5 rounded-lg border text-sm outline-none" style={{ borderColor: "var(--border)", color: "#FFFFFF" }} value={authEmail} onChange={e => setAuthEmail(e.target.value)} placeholder="maria@email.com" />
                 </div>
                 <div>
-                  <label className="block text-xs ttext-muted-foreground mb-1">{tx("Contraseña")}</label>
+                  <label className="block text-xs text-muted-foreground mb-1">{tx("Contraseña")}</label>
                   <input type="password" className="w-full px-3 py-2.5 rounded-lg border text-sm outline-none" style={{ borderColor: "var(--border)", color: "#FFFFFF" }} value={authPass} onChange={e => setAuthPass(e.target.value)} placeholder="••••••••" />
                 </div>
                 {authError && <p className="text-xs px-3 py-2 rounded-lg" style={{ background: "#fee2e2", color: "#ef4444" }}>{authError}</p>}
@@ -2345,7 +2437,7 @@ function BookingModal({
               <h3 className="font-bold text-foreground">{tx("1. Datos del huésped titular")}</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold ttext-muted-foreground mb-1">{tx("Nombre completo del titular *")}</label>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">{tx("Nombre completo del titular *")}</label>
                   <input
                     className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:border-amber-500"
                     style={{ borderColor: "var(--border)", color: "#FFFFFF" }}
@@ -2356,7 +2448,7 @@ function BookingModal({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold ttext-muted-foreground mb-1">{tx("Email para voucher y confirmación *")}</label>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">{tx("Email para voucher y confirmación *")}</label>
                   <input
                     type="email"
                     className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:border-amber-500"
@@ -2440,7 +2532,7 @@ function BookingModal({
               {/* Teléfono, País, Ciudad y Dirección */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold ttext-muted-foreground mb-1">{tx("Teléfono / WhatsApp *")}</label>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">{tx("Teléfono / WhatsApp *")}</label>
                   <input
                     type="tel"
                     className="w-full px-3 py-2 rounded-lg border text-sm outline-none font-mono"
@@ -2452,7 +2544,7 @@ function BookingModal({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold ttext-muted-foreground mb-1">{tx("País")}</label>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">{tx("País")}</label>
                   <input
                     type="text"
                     className="w-full px-3 py-2 rounded-lg border text-sm outline-none"
@@ -2463,7 +2555,7 @@ function BookingModal({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold ttext-muted-foreground mb-1">{tx("Ciudad")}</label>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">{tx("Ciudad")}</label>
                   <input
                     type="text"
                     className="w-full px-3 py-2 rounded-lg border text-sm outline-none"
@@ -2474,7 +2566,7 @@ function BookingModal({
                   />
                 </div>
                 <div className="sm:col-span-3">
-                  <label className="block text-xs font-semibold ttext-muted-foreground mb-1">{tx("Dirección domiciliaria o fiscal")}</label>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">{tx("Dirección domiciliaria o fiscal")}</label>
                   <input
                     type="text"
                     className="w-full px-3 py-2 rounded-lg border text-sm outline-none"
@@ -2488,40 +2580,40 @@ function BookingModal({
 
               {/* Selección de Plan de Tarifa */}
               <div className="rounded-xl border p-3.5 bg-background/70 space-y-2" style={{ borderColor: "var(--border)" }}>
-                <p className="text-xs font-bold uppercase tracking-wider ttext-muted-foreground flex items-center justify-between">
+                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
                   <span>{tx("2. Plan de tarifa")}</span>
                   <span className="text-[10px] font-mono text-amber-700">{fmt(effectiveNightlyRate)} / noche</span>
                 </p>
                 <div className="grid grid-cols-1 gap-2 text-xs">
-                  <label className={`flex items-center justify-between p-2.5 rounded-lg border cursor-pointer transition-all ${ratePlan === "flexible" ? "bg-amber-50 border-amber-400 text-foreground font-semibold" : "bg-card border-border ttext-muted-foreground"}`}>
+                  <label className={`flex items-center justify-between p-2.5 rounded-lg border cursor-pointer transition-all ${ratePlan === "flexible" ? "bg-amber-50 border-amber-400 text-foreground font-semibold" : "bg-card border-border text-muted-foreground"}`}>
                     <div className="flex items-center gap-2">
                       <input type="radio" name="ratePlan" checked={ratePlan === "flexible"} onChange={() => setRatePlan("flexible")} className="accent-amber-500" />
                       <div>
                         <p className="font-bold text-foreground">{tx("Tarifa Estándar Flexible (Reembolsable 48h)")}</p>
-                        <p className="text-[10px] ttext-muted-foreground">{tx("Cancelación gratuita hasta 48h antes de la Fecha de Entrada")}</p>
+                        <p className="text-[10px] text-muted-foreground">{tx("Cancelación gratuita hasta 48h antes de la Fecha de Entrada")}</p>
                       </div>
                     </div>
                     <span className="font-mono font-bold text-foreground">{fmt(room.pricePerNight)}/n</span>
                   </label>
 
-                  <label className={`flex items-center justify-between p-2.5 rounded-lg border cursor-pointer transition-all ${ratePlan === "non_refundable" ? "bg-emerald-50 border-emerald-400 text-foreground font-semibold" : "bg-card border-border ttext-muted-foreground"}`}>
+                  <label className={`flex items-center justify-between p-2.5 rounded-lg border cursor-pointer transition-all ${ratePlan === "non_refundable" ? "bg-emerald-50 border-emerald-400 text-foreground font-semibold" : "bg-card border-border text-muted-foreground"}`}>
                     <div className="flex items-center gap-2">
                       <input type="radio" name="ratePlan" checked={ratePlan === "non_refundable"} onChange={() => setRatePlan("non_refundable")} className="accent-emerald-600" />
                       <div>
                         <p className="font-bold text-emerald-800">{tx("Tarifa Promocional No Reembolsable (-10%)")}</p>
-                        <p className="text-[10px] ttext-muted-foreground">{tx("10% de descuento inmediato · Pago final sin reembolso")}</p>
+                        <p className="text-[10px] text-muted-foreground">{tx("10% de descuento inmediato · Pago final sin reembolso")}</p>
                       </div>
                     </div>
                     <span className="font-mono font-bold text-emerald-700">{fmt(Math.round(room.pricePerNight * 0.90 * 100) / 100)}/n</span>
                   </label>
 
                   {!room.breakfastIncluded && (
-                    <label className={`flex items-center justify-between p-2.5 rounded-lg border cursor-pointer transition-all ${ratePlan === "breakfast_plus" ? "bg-amber-50 border-amber-400 text-foreground font-semibold" : "bg-card border-border ttext-muted-foreground"}`}>
+                    <label className={`flex items-center justify-between p-2.5 rounded-lg border cursor-pointer transition-all ${ratePlan === "breakfast_plus" ? "bg-amber-50 border-amber-400 text-foreground font-semibold" : "bg-card border-border text-muted-foreground"}`}>
                       <div className="flex items-center gap-2">
                         <input type="radio" name="ratePlan" checked={ratePlan === "breakfast_plus"} onChange={() => setRatePlan("breakfast_plus")} className="accent-amber-500" />
                         <div>
                           <p className="font-bold text-foreground">{tx("Plan con Desayuno Manabita Incluido (+$8/noche)")}</p>
-                          <p className="text-[10px] ttext-muted-foreground">{tx("Incluye desayuno costero completo y cancelación flexible")}</p>
+                          <p className="text-[10px] text-muted-foreground">{tx("Incluye desayuno costero completo y cancelación flexible")}</p>
                         </div>
                       </div>
                       <span className="font-mono font-bold text-foreground">{fmt(room.pricePerNight + 8)}/n</span>
@@ -2532,7 +2624,7 @@ function BookingModal({
 
               {/* Extras y Servicios Adicionales */}
               <div className="rounded-xl border p-3.5 bg-background/70 space-y-2" style={{ borderColor: "var(--border)" }}>
-                <p className="text-xs font-bold uppercase tracking-wider ttext-muted-foreground flex items-center justify-between">
+                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
                   <span>{tx("3. Servicios adicionales")}</span>
                   {extrasTotal > 0 && <span className="text-[10px] font-mono font-bold text-emerald-700">+{fmt(extrasTotal)}</span>}
                 </p>
@@ -2553,14 +2645,14 @@ function BookingModal({
                         />
                         {ext.label}
                       </span>
-                      <span className="font-mono text-[11px] font-bold ttext-muted-foreground">{ext.price}</span>
+                      <span className="font-mono text-[11px] font-bold text-muted-foreground">{ext.price}</span>
                     </label>
                   ))}
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs ttext-muted-foreground mb-1">{tx("Observaciones o hora estimada de arribo")}</label>
+                <label className="block text-xs text-muted-foreground mb-1">{tx("Observaciones o hora estimada de arribo")}</label>
                 <textarea className="w-full px-3 py-2 rounded-lg border text-sm outline-none resize-none" style={{ borderColor: "var(--border)", color: "#FFFFFF" }} rows={2} value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="Ej: Llegada en vuelo de las 15:30, preferencia piso alto..." />
               </div>
 
@@ -2637,31 +2729,54 @@ function HotelCard({ hotel, nights, onSelect }: { hotel: Hotel; nights: number; 
           <div>
             <div className="flex items-start justify-between gap-2 mb-1">
               <div>
-                <div className="flex items-center gap-2 mb-0.5"><StarsRow n={hotel.stars} /><span className="text-xs ttext-muted-foreground">{tx(hotel.city)}</span></div>
+                <div className="flex items-center gap-2 mb-0.5"><StarsRow n={hotel.stars} /><span className="text-xs text-muted-foreground">{tx(hotel.city)}</span></div>
                 <h3 className="font-bold text-foreground text-base group-hover:text-amber-600 transition-colors">{hotel.name}</h3>
-                <p className="text-xs ttext-muted-foreground mt-0.5">{hotel.address}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">{hotel.address}</p>
               </div>
               <div className="flex-shrink-0 text-right">
                 <div className="inline-flex items-center gap-1 px-2 py-1 rounded-lg" style={{ background: "#1e3a5f" }}>
                   <span className="font-bold text-white text-sm">{hotel.rating}</span><span className="text-white/60 text-xs">/ 5</span>
                 </div>
-                <p className="text-[10px] ttext-muted-foreground mt-0.5">{hotel.reviews} {tx("opiniones")}</p>
+                <p className="text-[10px] text-muted-foreground mt-0.5">{hotel.reviews} {tx("opiniones")}</p>
               </div>
             </div>
-            <p className="text-sm ttext-muted-foreground mt-1.5 leading-relaxed line-clamp-2">{txDesc(hotel.description)}</p>
+            <p className="text-sm text-muted-foreground mt-1.5 leading-relaxed line-clamp-2">{txDesc(hotel.description)}</p>
             <p className="text-xs mt-1 font-medium" style={{ color: "#059669" }}>📍 {tx(hotel.distance)}</p>
+            {(() => {
+              const d = getHotelDetailedDistances(hotel.lat, hotel.lng);
+              return (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mt-2 py-1.5 px-2 rounded-xl bg-muted/40 border border-border/60 text-[10px]">
+                  <div className="flex items-center gap-1 text-foreground" title="Distancia al Centro Histórico y Plaza Cívica">
+                    <span>🏙️</span>
+                    <span className="truncate"><strong>Centro:</strong> {d.centro.label}</span>
+                  </div>
+                  <div className="flex items-center gap-1 text-foreground" title={d.playa.name}>
+                    <span>🏖️</span>
+                    <span className="truncate"><strong>Playa:</strong> {d.playa.label}</span>
+                  </div>
+                  <div className="flex items-center gap-1 text-foreground" title="Distancia al Mall del Pacífico">
+                    <span>🛍️</span>
+                    <span className="truncate"><strong>Mall:</strong> {d.mall.label}</span>
+                  </div>
+                  <div className="flex items-center gap-1 text-foreground" title="Distancia al Aeropuerto Internacional Eloy Alfaro">
+                    <span>✈️</span>
+                    <span className="truncate"><strong>Aerop. MEC:</strong> {d.aeropuerto.label}</span>
+                  </div>
+                </div>
+              );
+            })()}
             <div className="flex flex-wrap gap-1 mt-2">
               {hotel.amenities.slice(0, 5).map(a => <span key={a} className="text-[10px] px-2 py-0.5 rounded-full" style={{ background: "var(--muted)", color: "#475569" }}>{tx(a)}</span>)}
             </div>
           </div>
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mt-3 pt-3 border-t" style={{ borderColor: "var(--muted)" }}>
             <div>
-              <p className="text-[10px] ttext-muted-foreground uppercase tracking-wide">{tx("Precio desde")}</p>
+              <p className="text-[10px] text-muted-foreground uppercase tracking-wide">{tx("Precio desde")}</p>
               <div className="flex items-baseline gap-1">
                 <span className="text-2xl font-black text-foreground leading-none">US${hotel.priceFrom}</span>
-                <span className="text-xs ttext-muted-foreground font-medium">{tx("/ noche")}</span>
+                <span className="text-xs text-muted-foreground font-medium">{tx("/ noche")}</span>
               </div>
-              <p className="text-[11px] font-semibold ttext-muted-foreground mt-1">
+              <p className="text-[11px] font-semibold text-muted-foreground mt-1">
                 + US${(((hotel.priceFrom * n) * (getActiveIvaPercent(hotel.id) / 100)) + (hotel.gravaServicio10 ? ((hotel.priceFrom * n) * 0.10) : 0)).toFixed(2)} {tx("de impuestos")} ({n}n)
               </p>
               <div className="flex items-center gap-1.5 mt-1 flex-wrap">
@@ -2736,18 +2851,18 @@ function HotelDetail({ hotel, params, onBack, onBook }: { hotel: Hotel; params: 
         <div className="p-5">
           <div className="flex items-start justify-between gap-4 flex-wrap">
             <div>
-              <div className="flex items-center gap-2 mb-1"><StarsRow n={hotel.stars} /><span className="text-xs ttext-muted-foreground">{tx(hotel.city)}</span></div>
+              <div className="flex items-center gap-2 mb-1"><StarsRow n={hotel.stars} /><span className="text-xs text-muted-foreground">{tx(hotel.city)}</span></div>
               <h1 className="text-2xl font-bold text-foreground" style={{ fontFamily: "DM Serif Display, serif" }}>{hotel.name}</h1>
-              <p className="text-sm ttext-muted-foreground mt-0.5">📍 {hotel.address} · {tx(hotel.distance)}</p>
+              <p className="text-sm text-muted-foreground mt-0.5">📍 {hotel.address} · {tx(hotel.distance)}</p>
             </div>
             <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl" style={{ background: "#1e3a5f" }}>
               <span className="text-white font-bold text-xl">{score10}</span>
               <div><p className="text-amber-300 font-bold text-xs">{tx("Excelente (/10)")}</p><p className="text-white/60 text-[10px]">{hotel.reviews} {tx("reseñas verificadas")}</p></div>
             </div>
           </div>
-          <p className="text-sm ttext-muted-foreground mt-3 leading-relaxed">{txDesc(hotel.description)}</p>
+          <p className="text-sm text-muted-foreground mt-3 leading-relaxed">{txDesc(hotel.description)}</p>
           <div className="mt-5 pt-4 border-t" style={{ borderColor: "var(--muted)" }}>
-            <p className="text-xs font-bold uppercase tracking-wider ttext-muted-foreground mb-3">{tx("Servicios del alojamiento")}</p>
+            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-3">{tx("Servicios del alojamiento")}</p>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {hotel.amenities.map(a => (
                 <div key={a} className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium" style={{ background: "var(--background)", color: "#475569" }}>
@@ -2770,7 +2885,7 @@ function HotelDetail({ hotel, params, onBack, onBook }: { hotel: Hotel; params: 
                     <span className="text-foreground font-medium">
                       {lm.place}
                     </span>
-                    <span className="text-[11px] font-mono ttext-muted-foreground whitespace-nowrap">{lm.dist} · {lm.time}</span>
+                    <span className="text-[11px] font-mono text-muted-foreground whitespace-nowrap">{lm.dist} · {lm.time}</span>
                   </div>
                 ))}
               </div>
@@ -2788,7 +2903,7 @@ function HotelDetail({ hotel, params, onBack, onBook }: { hotel: Hotel; params: 
                 {subcriteria.map(sc => (
                   <div key={sc.label}>
                     <div className="flex justify-between text-[11px] mb-0.5">
-                      <span className="ttext-muted-foreground font-medium">{sc.label}</span>
+                      <span className="text-muted-foreground font-medium">{sc.label}</span>
                       <span className="font-mono font-bold text-foreground">{sc.val} / 10</span>
                     </div>
                     <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden">
@@ -2822,12 +2937,12 @@ function HotelDetail({ hotel, params, onBack, onBook }: { hotel: Hotel; params: 
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h3 className="font-bold text-foreground">{tx(room.type)}</h3>
-                      <p className="text-xs ttext-muted-foreground mt-0.5">{tx(room.beds)} · {room.size} m² · {tx("hasta")} {room.capacity} {tx("pers.")}</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">{tx(room.beds)} · {room.size} m² · {tx("hasta")} {room.capacity} {tx("pers.")}</p>
                     </div>
                     <div className="text-right flex-shrink-0">
-                      {room.originalPrice && <p className="text-xs line-through ttext-muted-foreground">{fmt(room.originalPrice)}</p>}
+                      {room.originalPrice && <p className="text-xs line-through text-muted-foreground">{fmt(room.originalPrice)}</p>}
                       <p className="text-xl font-bold" style={{ color: "#f59e0b" }}>{fmt(room.pricePerNight)}</p>
-                      <p className="text-[10px] ttext-muted-foreground">{tx("/ noche base")}</p>
+                      <p className="text-[10px] text-muted-foreground">{tx("/ noche base")}</p>
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5 mt-2">
@@ -2881,7 +2996,7 @@ function ResultsView({ params, onChange, onSearch, onSelect }: { params: SearchP
   const [showResultsMap, setShowResultsMap] = useState(false);
   const nights = nightsBetween(params.checkIn, params.checkOut);
   let results = getPublicHotels().filter(h => {
-    const d = !params.destination || h.city.toLowerCase().includes(params.destination.toLowerCase()) || (h.parish && h.parish.toLowerCase().includes(params.destination.toLowerCase()));
+    const d = !params.destination || matchSmartDestination(h, params.destination);
     const s = stars.length === 0 || stars.includes(h.stars);
     const p = h.priceFrom <= maxPrice;
     const c = h.rooms.some(r => r.capacity >= params.adults);
@@ -2921,11 +3036,11 @@ function ResultsView({ params, onChange, onSearch, onSelect }: { params: SearchP
                     {Array.from({ length: s }).map((_, i) => <span key={i} style={{ color: "#f59e0b", fontSize: 11 }}>★</span>)}
                     {Array.from({ length: 5 - s }).map((_, i) => <span key={i} style={{ color: "#d1d5db", fontSize: 11 }}>★</span>)}
                   </div>
-                  <span className="text-[11px] ttext-muted-foreground font-medium">
+                  <span className="text-[11px] text-muted-foreground font-medium">
                     {s === 5 ? tx("5★ Lujo") : s === 4 ? tx("4★ Primera") : s === 3 ? tx("3★ Superior") : s === 2 ? tx("2★ Turista") : tx("1★ Económico")}
                   </span>
                 </div>
-                <span className="text-[10px] ttext-muted-foreground font-mono">({getPublicHotels().filter(h => h.stars === s).length})</span>
+                <span className="text-[10px] text-muted-foreground font-mono">({getPublicHotels().filter(h => h.stars === s).length})</span>
               </label>
             ))}
           </div>
@@ -2943,11 +3058,11 @@ function ResultsView({ params, onChange, onSearch, onSelect }: { params: SearchP
                   key={item.id}
                   onClick={() => setClassification(item.id)}
                   className={`w-full flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg text-left transition-all ${
-                    classification === item.id ? "bg-amber-100 text-amber-900 font-bold" : "ttext-muted-foreground hover:bg-background"
+                    classification === item.id ? "bg-amber-100 text-amber-900 font-bold" : "text-muted-foreground hover:bg-background"
                   }`}
                 >
                   <span>{item.label}</span>
-                  <span className="font-mono text-[10px] ttext-muted-foreground">({item.count})</span>
+                  <span className="font-mono text-[10px] text-muted-foreground">({item.count})</span>
                 </button>
               ))}
             </div>
@@ -2981,7 +3096,7 @@ function ResultsView({ params, onChange, onSearch, onSelect }: { params: SearchP
               onChange={e => setMaxPrice(Number(e.target.value))}
               className="w-full accent-amber-500 cursor-pointer"
             />
-            <div className="flex justify-between text-[11px] ttext-muted-foreground mt-1">
+            <div className="flex justify-between text-[11px] text-muted-foreground mt-1">
               <span>$25</span>
               <span>$150</span>
               <span>$300+</span>
@@ -2992,11 +3107,11 @@ function ResultsView({ params, onChange, onSearch, onSelect }: { params: SearchP
           <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
             <div>
               <h2 className="font-bold text-foreground">{results.length} {results.length !== 1 ? tx("alojamientos") : tx("alojamiento")}{params.destination ? ` ${tx("en")} ${params.destination}` : ""}</h2>
-              {nights > 0 && <p className="text-xs ttext-muted-foreground">{nights} {nights > 1 ? tx("noches") : tx("noche")} · {params.adults} {params.adults > 1 ? tx("adultos") : tx("adulto")}</p>}
+              {nights > 0 && <p className="text-xs text-muted-foreground">{nights} {nights > 1 ? tx("noches") : tx("noche")} · {params.adults} {params.adults > 1 ? tx("adultos") : tx("adulto")}</p>}
             </div>
             <div className="flex gap-1.5 text-xs items-center">
               <button onClick={() => setShowResultsMap(true)} className="px-3 py-1.5 rounded-lg font-semibold border bg-card hover:bg-background transition-all" style={{ borderColor: "var(--border)", color: "#334155" }}>🗺️ {tx("Ver en mapa")}</button>
-              <span className="ttext-muted-foreground self-center">{tx("Ordenar:")}</span>
+              <span className="text-muted-foreground self-center">{tx("Ordenar:")}</span>
               {[{ k: "rating" as const, l: tx("Valoración") }, { k: "price" as const, l: tx("Precio") }].map(s => (
                 <button key={s.k} onClick={() => setSortBy(s.k)} className="px-3 py-1.5 rounded-lg font-semibold border transition-all" style={{ background: sortBy === s.k ? "#f59e0b" : "var(--card)", color: sortBy === s.k ? "#0c1220" : "var(--muted-foreground)", borderColor: sortBy === s.k ? "#f59e0b" : "var(--border)" }}>{s.l}</button>
               ))}
@@ -3058,9 +3173,9 @@ function HomePage({
         </div>
         <div className="absolute inset-0" style={{ background: "linear-gradient(to bottom, rgba(12,18,32,0.3) 0%, rgba(12,18,32,0.75) 100%)" }} />
         <div className="relative max-w-5xl mx-auto px-4 pt-12 sm:pt-20 pb-8 sm:pb-12 text-center">
-          <h1 className="text-3xl sm:text-5xl font-bold text-white mb-3 leading-tight" style={{ fontFamily: "DM Serif Display, serif" }}>{tx("Encuentra tu hotel en Manta")}</h1>
-          <p className="text-white/80 text-sm sm:text-base mb-6 sm:mb-8 max-w-lg mx-auto">
-            {tx("Compara y reserva en hoteles, hostales y hosterías de Barbasquillo, El Murciélago, Tarqui, Los Esteros, San Mateo, Santa Marianita y San Lorenzo.")}
+          <h1 className="text-3xl sm:text-5xl font-bold text-white mb-3 leading-tight" style={{ fontFamily: "DM Serif Display, serif" }}>{tx("Tu estancia perfecta en Manta: La Puerta del Pacífico")}</h1>
+          <p className="text-white/85 text-sm sm:text-base mb-6 sm:mb-8 max-w-2xl mx-auto leading-relaxed">
+            {tx("Hoteles, hostales y cabañas frente al mar, cerca del Aeropuerto MEC o del Terminal Terrestre. Precios directos con IVA 15% u 8% y tasa de pernoctación.")}
           </p>
           <div className="max-w-4xl mx-auto"><SearchBar params={params} onChange={onChange} onSearch={onSearch} /></div>
         </div>
@@ -3068,7 +3183,7 @@ function HomePage({
       <div className="border-b" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-6 overflow-x-auto whitespace-nowrap scrollbar-none">
           {[tx("Pago en recepción"), tx("Aceptación manual del hotel"), tx("Solicitud sin cobro"), tx("Tarifa directa sin comisiones ocultas"), tx("Atención local en Manta")].map(text => (
-            <div key={text} className="flex items-center gap-1.5 text-xs font-medium ttext-muted-foreground shrink-0">
+            <div key={text} className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground shrink-0">
               <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
               <span>{text}</span>
             </div>
@@ -3078,39 +3193,81 @@ function HomePage({
       <div className="max-w-5xl mx-auto px-4 py-10">
         <div className="flex items-center justify-between mb-5 flex-wrap gap-2">
           <div>
-            <h2 className="text-xl font-bold text-foreground" style={{ fontFamily: "DM Serif Display, serif" }}>{tx("Sectores y Playas de Manta")}</h2>
-            <p className="text-xs ttext-muted-foreground">{tx("Distribución en las 7 parroquias del cantón Manta")}</p>
+            <h2 className="text-xl sm:text-2xl font-bold text-foreground" style={{ fontFamily: "DM Serif Display, serif" }}>{tx("Encuentra tu hotel según el plan de tu viaje")}</h2>
+            <p className="text-xs text-muted-foreground">{tx("Alojamientos agrupados por ubicación estratégica y propósito de viaje en Manta")}</p>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setIsHomeMapOpen(true)}
-              className="px-3.5 py-1.5 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all cursor-pointer hover:scale-105"
+              className="px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-md transition-all cursor-pointer hover:scale-105"
             >
               <span>🗺️</span>
-              <span>{tx("Ver en Mapa")}</span>
+              <span>{tx("Ver Mapa con Precios Google Hotels")}</span>
             </button>
             <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-muted text-foreground">
               {tx("116 Alojamientos")}
             </span>
           </div>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 mb-12">
-          {DESTINATIONS.map(d => (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-12">
+          {[
+            {
+              title: "Frente a la Playa & Atardeceres",
+              badge: "🏖️ Frente al Mar",
+              price: "Desde $35",
+              count: "42 Hoteles",
+              desc: "Despierta frente al Pacífico en Barbasquillo y Murciélago. Piscina y cocteles.",
+              img: "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=600&h=400&fit=crop",
+              query: "Playa",
+            },
+            {
+              title: "Cerca al Aeropuerto Internacional (MEC)",
+              badge: "✈️ Conexión Aérea",
+              price: "Desde $18",
+              count: "21 Hoteles",
+              desc: "A 3-5 minutos del Aeropuerto Eloy Alfaro. Con wifi rápido y traslados ejecutivos.",
+              img: "https://images.unsplash.com/photo-1540541338287-41700207dee6?w=600&h=400&fit=crop",
+              query: "Aeropuerto",
+            },
+            {
+              title: "Cerca al Terminal Terrestre & Económicos",
+              badge: "🚌 Terminal & Conectividad",
+              price: "Desde $16",
+              count: "28 Hoteles",
+              desc: "La mejor opción para viajeros de paso y mochileros en El Palmar y Tarqui.",
+              img: "https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?w=600&h=400&fit=crop",
+              query: "Terminal",
+            },
+            {
+              title: "Deportes Acuáticos & Kitesurf",
+              badge: "🏄 Surf & Kitesurf",
+              price: "Desde $28",
+              count: "11 Lodges",
+              desc: "Cabañas costeras con viento constante en Santa Marianita y olas de San Mateo.",
+              img: "https://images.unsplash.com/photo-1512918728675-ed5a9ecdebfd?w=600&h=400&fit=crop",
+              query: "Santa Marianita",
+            },
+          ].map(c => (
             <button
-              key={d.city}
-              onClick={() => { onChange({ ...params, destination: d.city }); onSearch(); }}
-              className="relative rounded-2xl overflow-hidden transition-all hover:scale-[1.03] hover:shadow-xl cursor-pointer group text-left border border-border/50"
-              style={{ height: 125 }}
+              key={c.title}
+              type="button"
+              onClick={() => { onChange({ ...params, destination: c.query }); onSearch(); }}
+              className="relative rounded-2xl overflow-hidden text-left bg-card border border-border group hover:border-amber-400 hover:shadow-xl transition-all cursor-pointer flex flex-col justify-between"
             >
-              <img src={d.img} alt={d.city} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
-              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/30 to-transparent" />
-              <div className="absolute bottom-0 left-0 right-0 p-3">
-                <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-400 text-slate-950 mb-1 inline-block">
-                  {tx(d.type || "Manta")}
+              <div className="relative h-40 w-full overflow-hidden">
+                <img src={c.img} alt={c.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-slate-950/80 backdrop-blur-md text-amber-300 text-[10px] font-bold border border-amber-500/30">
+                  {c.badge}
                 </span>
-                <p className="text-white font-bold text-sm leading-tight truncate">{d.city.replace("Manta - ", "")}</p>
-                <p className="text-white/80 text-[10px] mt-0.5">{d.hotels} {tx("hoteles")}</p>
+                <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-mono font-black shadow-xs">
+                  {c.price}
+                </span>
+              </div>
+              <div className="p-3.5 space-y-1">
+                <h3 className="font-bold text-sm text-foreground group-hover:text-amber-600 transition-colors leading-snug">{c.title}</h3>
+                <p className="text-[11px] text-muted-foreground leading-tight">{c.desc}</p>
+                <p className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold pt-1">{c.count} disponibles</p>
               </div>
             </button>
           ))}
@@ -3123,8 +3280,8 @@ function HomePage({
               <div className="p-3">
                 <div className="flex items-center justify-between mb-0.5"><StarsRow n={h.stars} /><span className="text-xs font-bold px-1.5 py-0.5 rounded" style={{ background: "#1e3a5f", color: "#93c5fd" }}>{h.rating}</span></div>
                 <p className="font-bold text-foreground text-sm group-hover:text-amber-600 transition-colors">{h.name}</p>
-                <p className="text-xs ttext-muted-foreground">{h.city}</p>
-                <div className="flex items-baseline gap-1 mt-2"><span className="font-bold" style={{ color: "#f59e0b" }}>{tx("desde")} {fmt(h.priceFrom)}</span><span className="text-xs ttext-muted-foreground">{tx("/ noche")}</span></div>
+                <p className="text-xs text-muted-foreground">{h.city}</p>
+                <div className="flex items-baseline gap-1 mt-2"><span className="font-bold" style={{ color: "#f59e0b" }}>{tx("desde")} {fmt(h.priceFrom)}</span><span className="text-xs text-muted-foreground">{tx("/ noche")}</span></div>
               </div>
             </button>
           ))}
@@ -3138,7 +3295,7 @@ function HomePage({
             <div key={title} className="rounded-2xl p-5 border bg-card" style={{ borderColor: "var(--border)" }}>
               <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-600 flex items-center justify-center font-bold text-xs mb-3">✓</div>
               <h4 className="font-bold text-foreground mb-1 text-sm">{title}</h4>
-              <p className="text-xs ttext-muted-foreground leading-relaxed">{desc}</p>
+              <p className="text-xs text-muted-foreground leading-relaxed">{desc}</p>
             </div>
           ))}
         </div>
@@ -3370,6 +3527,37 @@ export default function GuestPage({
           </button>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {/* Switch Rápido IVA 15% / 8% (Tarifa Feriado SRI / Ley de Turismo) */}
+            {(() => {
+              const [ivaCfg, setIvaCfg] = useState(() => getIvaDecretoConfig());
+              useEffect(() => {
+                const sync = () => setIvaCfg(getIvaDecretoConfig());
+                window.addEventListener("alojamanta-iva-change", sync);
+                return () => window.removeEventListener("alojamanta-iva-change", sync);
+              }, []);
+
+              const is8 = ivaCfg.enabledGlobal;
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !is8;
+                    setIvaDecretoConfig({ enabledGlobal: next });
+                  }}
+                  className={`text-[11px] font-bold px-2.5 py-1 rounded-full border transition-all cursor-pointer flex items-center gap-1 shadow-2xs ${
+                    is8
+                      ? "bg-emerald-600 text-white border-emerald-700 shadow-sm ring-2 ring-emerald-500/20"
+                      : "bg-muted text-foreground border-border hover:bg-muted/80"
+                  }`}
+                  title="Conmutador SRI: Activar o desactivar tarifa reducida de IVA 8% por feriado turístico"
+                >
+                  <span>{is8 ? "🌴 IVA 8% Feriado" : "🏛️ IVA 15%"}</span>
+                  <span className={`text-[9px] px-1 py-0.2 rounded font-black ${is8 ? "bg-emerald-800 text-emerald-100" : "bg-card text-muted-foreground border border-border"}`}>
+                    {is8 ? "ACTIVO" : "NORMAL"}
+                  </span>
+                </button>
+              );
+            })()}
             {user ? (
               <div className="relative shrink-0">
                 <button
@@ -3385,11 +3573,11 @@ export default function GuestPage({
                     <p className="text-xs font-bold text-foreground leading-tight truncate max-w-[110px]">
                       {user.name.split(" ")[0]}
                     </p>
-                    <p className="text-[9px] ttext-muted-foreground font-semibold leading-none">
+                    <p className="text-[9px] text-muted-foreground font-semibold leading-none">
                       {tx("Mi cuenta")}
                     </p>
                   </div>
-                  <span className="text-xs ttext-muted-foreground">▾</span>
+                  <span className="text-xs text-muted-foreground">▾</span>
                 </button>
 
                 {showProfileMenu && (
@@ -3413,7 +3601,7 @@ export default function GuestPage({
                             <span className="inline-block text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 mt-0.5">
                               {tx("Cuenta de Huésped")}
                             </span>
-                            <p className="text-[11px] ttext-muted-foreground truncate mt-0.5">{user.email}</p>
+                            <p className="text-[11px] text-muted-foreground truncate mt-0.5">{user.email}</p>
                           </div>
                         </div>
                       </div>
@@ -3427,7 +3615,7 @@ export default function GuestPage({
                           <span className="text-base">🏠</span>
                           <div>
                             <p className="font-semibold text-foreground">{tx("Centro de mi cuenta")}</p>
-                            <p className="text-[10px] ttext-muted-foreground">{tx("Panel general de perfil y servicios")}</p>
+                            <p className="text-[10px] text-muted-foreground">{tx("Panel general de perfil y servicios")}</p>
                           </div>
                         </button>
 
@@ -3438,7 +3626,7 @@ export default function GuestPage({
                           <span className="text-base">🛎️</span>
                           <div>
                             <p className="font-semibold text-foreground">{tx("Mis Reservas y Viajes")}</p>
-                            <p className="text-[10px] ttext-muted-foreground">{tx("Ver vouchers y códigos de reserva")}</p>
+                            <p className="text-[10px] text-muted-foreground">{tx("Ver vouchers y códigos de reserva")}</p>
                           </div>
                         </button>
 
@@ -3449,7 +3637,7 @@ export default function GuestPage({
                           <span className="text-base">👤</span>
                           <div>
                             <p className="font-semibold text-foreground">{tx("Datos Personales del Huésped")}</p>
-                            <p className="text-[10px] ttext-muted-foreground">{tx("Cédula, contacto y preferencias de estadía")}</p>
+                            <p className="text-[10px] text-muted-foreground">{tx("Cédula, contacto y preferencias de estadía")}</p>
                           </div>
                         </button>
 
@@ -3460,7 +3648,7 @@ export default function GuestPage({
                           <span className="text-base">🏛️</span>
                           <div>
                             <p className="font-semibold text-foreground">{tx("Datos de Comprobantes y Contacto")}</p>
-                            <p className="text-[10px] ttext-muted-foreground">{tx("Datos registrados para la reserva")}</p>
+                            <p className="text-[10px] text-muted-foreground">{tx("Datos registrados para la reserva")}</p>
                           </div>
                         </button>
 
@@ -3471,7 +3659,7 @@ export default function GuestPage({
                           <span className="text-base">💳</span>
                           <div>
                             <p className="font-semibold text-foreground">{tx("Medios de Pago")}</p>
-                            <p className="text-[10px] ttext-muted-foreground">{tx("Consultar registros del hotel")}</p>
+                            <p className="text-[10px] text-muted-foreground">{tx("Consultar registros del hotel")}</p>
                           </div>
                         </button>
 
@@ -3482,7 +3670,7 @@ export default function GuestPage({
                           <span className="text-base">ℹ️</span>
                           <div>
                             <p className="font-semibold text-foreground">{tx("Acerca de AlojaManta")}</p>
-                            <p className="text-[10px] ttext-muted-foreground">{tx("Información del proyecto y reserva directa")}</p>
+                            <p className="text-[10px] text-muted-foreground">{tx("Información del proyecto y reserva directa")}</p>
                           </div>
                         </button>
                       </div>

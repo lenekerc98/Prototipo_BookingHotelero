@@ -1,9 +1,6 @@
 // ─── Catálogo Oficial Completo de Alojamientos de Manta (Consolidado 2026) ─────────────
 // 116 establecimientos registrados oficialmente ante el Ministerio de Turismo y GAD Manta
 
-import type { MyReservation } from "./features/reservations/types";
-export type { MyReservation } from "./features/reservations/types";
-
 export interface RoomOffer {
   id: string;
   type: string; // Tipo de Habitación (Ej: "1 Cama King Size Frente al Mar", "1 Cama Queen Matrimonial")
@@ -28,6 +25,8 @@ export interface Hotel {
   parish?: string;
   city: string;
   address: string;
+  lat?: number;
+  lng?: number;
   image: string;
   rating: number;
   reviews: number;
@@ -44,6 +43,173 @@ export interface Hotel {
   rooms: RoomOffer[];
 }
 
+import type { MyReservation } from "./features/reservations/types";
+export type { MyReservation } from "./features/reservations/types";
+
+
+export interface MantaLandmark {
+  id: string;
+  name: string;
+  shortName: string;
+  category: "aeropuerto" | "terminal" | "playa" | "centro" | "mall" | "deportes";
+  lat: number;
+  lng: number;
+  icon: string;
+  desc: string;
+  badge: string;
+}
+
+export const MANTA_LANDMARKS: MantaLandmark[] = [
+  {
+    id: "aeropuerto-manta",
+    name: "Aeropuerto Internacional Eloy Alfaro (MEC)",
+    shortName: "Aeropuerto MEC",
+    category: "aeropuerto",
+    lat: -0.9500,
+    lng: -80.6800,
+    icon: "✈️",
+    desc: "Terminal aérea de Manta en Los Esteros. Vuelos nacionales e internacionales.",
+    badge: "Conectividad Aérea"
+  },
+  {
+    id: "terminal-terrestre",
+    name: "Terminal Terrestre Luis Valdivieso Morán",
+    shortName: "Terminal El Palmar",
+    category: "terminal",
+    lat: -0.9645,
+    lng: -80.6830,
+    icon: "🚌",
+    desc: "Terminal terrestre principal de Manta en El Palmar, conectando con todo el país.",
+    badge: "Buses Interprovinciales"
+  },
+  {
+    id: "playa-el-murcielago",
+    name: "Playa El Murciélago & Malecón Escénico",
+    shortName: "Playa El Murciélago",
+    category: "playa",
+    lat: -0.9440,
+    lng: -80.7330,
+    icon: "🏖️",
+    desc: "Playa urbana ícono de Manta con malecón escénico, aguas mansas y coctelería marina.",
+    badge: "Playa Principal"
+  },
+  {
+    id: "mall-del-pacifico",
+    name: "Mall del Pacífico & Zona Bancaria",
+    shortName: "Mall del Pacífico",
+    category: "mall",
+    lat: -0.9485,
+    lng: -80.7290,
+    icon: "🛍️",
+    desc: "El centro comercial más moderno de Manabí, cines, bancos y restaurantes en Av. Malecón.",
+    badge: "Compras & Negocios"
+  },
+  {
+    id: "centro-plaza-civica",
+    name: "Centro Histórico & Plaza Cívica",
+    shortName: "Centro de Manta",
+    category: "centro",
+    lat: -0.9500,
+    lng: -80.7220,
+    icon: "🏙️",
+    desc: "Casco comercial de Manta, comercio tradicional, mercado de artesanías y puerto.",
+    badge: "Comercio & Puerto"
+  },
+  {
+    id: "playa-santa-marianita",
+    name: "Playa Santa Marianita (Kitesurf)",
+    shortName: "Santa Marianita",
+    category: "deportes",
+    lat: -0.9980,
+    lng: -80.8375,
+    icon: "🪁",
+    desc: "Playa abierta con viento constante privilegiado, capital del kitesurf del Ecuador.",
+    badge: "Kitesurf & Viento"
+  },
+  {
+    id: "puerto-san-mateo",
+    name: "Puerto Pesquero & Ensenada de San Mateo",
+    shortName: "San Mateo (Surf)",
+    category: "deportes",
+    lat: -0.9625,
+    lng: -80.8065,
+    icon: "🏄",
+    desc: "Pueblo marinero tradicional, miradores sobre acantilados y la mejor ola izquierda para surf.",
+    badge: "Surf & Puerto Pesquero"
+  }
+];
+
+export function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+            Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Number((R * c).toFixed(1));
+}
+
+export function formatDistanceString(km: number): string {
+  if (km < 1) {
+    const meters = Math.round(km * 1000);
+    const mins = Math.max(1, Math.round(km * 12));
+    return `${meters} m (${mins} min a pie)`;
+  }
+  const mins = Math.max(2, Math.round(km * 1.8));
+  return `${km} km (${mins} min)`;
+}
+
+export interface HotelDetailedDistances {
+  centro: { km: number; label: string };
+  playa: { km: number; label: string; name: string };
+  mall: { km: number; label: string };
+  aeropuerto: { km: number; label: string };
+  terminal: { km: number; label: string };
+}
+
+export function getHotelDetailedDistances(lat?: number, lng?: number): HotelDetailedDistances {
+  const safeLat = lat ?? -0.9520;
+  const safeLng = lng ?? -80.7250;
+
+  // Centro de Manta (Plaza Cívica & Malecón)
+  const dCentro = calculateDistanceKm(safeLat, safeLng, -0.9500, -80.7220);
+
+  // Playas de Manta
+  const dMurcielago = calculateDistanceKm(safeLat, safeLng, -0.9440, -80.7330);
+  const dTarqui = calculateDistanceKm(safeLat, safeLng, -0.9565, -80.7080);
+  const dMarianita = calculateDistanceKm(safeLat, safeLng, -0.9980, -80.8375);
+  const dSanMateo = calculateDistanceKm(safeLat, safeLng, -0.9625, -80.8065);
+  const dSanLorenzo = calculateDistanceKm(safeLat, safeLng, -1.0632, -80.9035);
+
+  const playas = [
+    { name: "Playa Murciélago", km: dMurcielago },
+    { name: "Playa Tarqui", km: dTarqui },
+    { name: "Playa Santa Marianita", km: dMarianita },
+    { name: "Playa San Mateo", km: dSanMateo },
+    { name: "Playa San Lorenzo", km: dSanLorenzo },
+  ].sort((a, b) => a.km - b.km);
+
+  const closestPlaya = playas[0];
+
+  // Centro Comercial más cercano: Mall del Pacífico (-0.9485, -80.7290)
+  const dMall = calculateDistanceKm(safeLat, safeLng, -0.9485, -80.7290);
+
+  // Aeropuerto Internacional Eloy Alfaro MEC (-0.9500, -80.6800)
+  const dAeropuerto = calculateDistanceKm(safeLat, safeLng, -0.9500, -80.6800);
+
+  // Terminal Terrestre El Palmar (-0.9645, -80.6830)
+  const dTerminal = calculateDistanceKm(safeLat, safeLng, -0.9645, -80.6830);
+
+  return {
+    centro: { km: dCentro, label: formatDistanceString(dCentro) },
+    playa: { km: closestPlaya.km, label: formatDistanceString(closestPlaya.km), name: closestPlaya.name },
+    mall: { km: dMall, label: formatDistanceString(dMall) },
+    aeropuerto: { km: dAeropuerto, label: formatDistanceString(dAeropuerto) },
+    terminal: { km: dTerminal, label: formatDistanceString(dTerminal) },
+  };
+}
+
 export const MANTA_HOTELS: Hotel[] = [
   {
     "id": "hotel-voyager-manta",
@@ -55,14 +221,17 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Barbasquillo",
     "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 10",
-    "image": "https://images.unsplash.com/photo-1578683010236-d716f9a3f461?w=800&h=500&fit=crop&auto=format",
-    "rating": 4.0,
+    "lat": -0.9495,
+    "lng": -80.7265,
+    "image": "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800&h=500&fit=crop&auto=format",
+    "rating": 4,
     "reviews": 80,
     "priceFrom": 45,
     "tags": [
       "Frente al Mar",
       "Piscina",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -73,7 +242,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 3 Estrellas). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 900m de playa · ✈️ 5.2km de aeropuerto · 🚌 5.1km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 261000",
     "taxId": "0103405833001",
@@ -81,7 +250,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0103405833001.001.2002132",
     "rooms": [
       {
-    "id": "hotel-voyager-manta-cama-matrimonial",
+        "id": "hotel-voyager-manta-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -142,21 +311,27 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - El Murciélago",
     "address": "Av. Flavio Reyes y Calle 16",
-    "image": "https://images.unsplash.com/photo-1507652313519-d4e9174996dd?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.95082,
+    "lng": -80.734554,
+    "image": "https://images.unsplash.com/photo-1582719508461-905c673771fd?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 52,
     "priceFrom": 31,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "Cerca de la Playa",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - El Murciélago, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 800m de playa · ✈️ 6.1km de aeropuerto · 🚌 5.9km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261027",
     "taxId": "0200508570001",
@@ -164,7 +339,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0200508570001.001.2011200",
     "rooms": [
       {
-    "id": "hostal-el-naufrago-cama-matrimonial",
+        "id": "hostal-el-naufrago-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -221,20 +396,26 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Centro Comercial",
     "address": "Vía a Barbasquillo Km 3.5",
-    "image": "https://images.unsplash.com/photo-1445019980597-93fa8acb246c?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.956978,
+    "lng": -80.751305,
+    "image": "https://images.unsplash.com/photo-1571896349842-33c89424de2d?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 69,
     "priceFrom": 34,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Centro Comercial, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.5km de playa · ✈️ 8.0km de aeropuerto · 🚌 7.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261054",
     "taxId": "0200508570001",
@@ -242,7 +423,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0200508570001.002.2011539",
     "rooms": [
       {
-    "id": "hostal-el-naufrago-2-cama-matrimonial",
+        "id": "hostal-el-naufrago-2-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -299,15 +480,20 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Malecón Escénico",
     "address": "Av. 4 de Noviembre y Calle 103",
-    "image": "https://images.unsplash.com/photo-1591088398332-8a7791972843?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.953269,
+    "lng": -80.732878,
+    "image": "https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 149,
     "priceFrom": 60,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "WiFi Alta Velocidad",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -316,7 +502,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 3 Estrellas). Ubicado en Manta - Malecón Escénico, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.0km de playa · ✈️ 5.9km de aeropuerto · 🚌 5.7km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261081",
     "taxId": "0603073776001",
@@ -324,7 +510,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0603073776001.001.2000581",
     "rooms": [
       {
-    "id": "mare-s-m-hostal-cama-matrimonial",
+        "id": "mare-s-m-hostal-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -382,22 +568,29 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "1 Estrella",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
-    "address": "Playa El Murciélago, Malecón Escénico Local 5",
-    "image": "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800&h=500&fit=crop&auto=format",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
+    "address": "Vía Puerto - Aeropuerto y Calle 114, Los Esteros",
+    "lat": -0.9548,
+    "lng": -80.690624,
+    "image": "https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 103,
     "priceFrom": 26,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 4.9km de playa · ✈️ 1.3km de aeropuerto · 🚌 1.4km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261108",
     "taxId": "0700777592001",
@@ -405,7 +598,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0700777592001.008.2015132",
     "rooms": [
       {
-    "id": "hostal-la-gran-familia-cama-matrimonial",
+        "id": "hostal-la-gran-familia-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -459,22 +652,27 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "1 Estrella",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
     "address": "Vía Costanera Sur Km 17, Los Esteros",
-    "image": "https://images.unsplash.com/photo-1598928506311-c55ded91a20c?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.957943,
+    "lng": -80.688498,
+    "image": "https://images.unsplash.com/photo-1551882547-ff40c63fe5fa?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 120,
     "priceFrom": 18,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 5.2km de playa · ✈️ 1.3km de aeropuerto · 🚌 1.0km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261135",
     "taxId": "0802757294001",
@@ -482,7 +680,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0802757294001.007.5000119",
     "rooms": [
       {
-    "id": "black-white-cama-matrimonial",
+        "id": "black-white-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -536,22 +734,29 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "1 Estrella",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
     "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 16",
-    "image": "https://images.unsplash.com/photo-1595526114035-0d45ed16cfbf?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.955062,
+    "lng": -80.686417,
+    "image": "https://images.unsplash.com/photo-1578683010236-d716f9a3f461?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 137,
     "priceFrom": 20,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 5.3km de playa · ✈️ 900m de aeropuerto · 🚌 1.1km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261162",
     "taxId": "0802757294001",
@@ -559,7 +764,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0802757294001.008.2014586",
     "rooms": [
       {
-    "id": "hostal-zambayas-cama-matrimonial",
+        "id": "hostal-zambayas-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -613,22 +818,29 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "1 Estrella",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
-    "address": "Av. Flavio Reyes y Calle 22",
-    "image": "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?w=800&h=500&fit=crop&auto=format",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
+    "address": "Malecón de Los Esteros y Calle 114, Frente al Mar",
+    "lat": -0.956767,
+    "lng": -80.684182,
+    "image": "https://images.unsplash.com/photo-1563911302283-d2bc129e7570?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 154,
     "priceFrom": 22,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea",
+      "Frente al Mar"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 5.6km de playa · ✈️ 900m de aeropuerto · 🚌 900m de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261189",
     "taxId": "0803059245001",
@@ -636,7 +848,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0803059245001.002.2011540",
     "rooms": [
       {
-    "id": "hostal-los-esteros-cama-matrimonial",
+        "id": "hostal-los-esteros-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -690,22 +902,28 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "1 Estrella",
     "parroquia": "TARQUI",
-    "parish": "Tarqui","city": "Manta - Tarqui",
-    "address": "Vía a Barbasquillo Km 1.5",
-    "image": "https://images.unsplash.com/photo-1616047006789-b7af5afb8c20?w=800&h=500&fit=crop&auto=format",
+    "parish": "Tarqui",
+    "city": "Manta - Tarqui",
+    "address": "Malecón de Tarqui y Calle 101",
+    "lat": -0.954212,
+    "lng": -80.713158,
+    "image": "https://images.unsplash.com/photo-1540541338287-41700207dee6?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 171,
     "priceFrom": 24,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Tarqui, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Tarqui · Manta",
+    "distance": "🏖️ 2.5km de playa · ✈️ 3.7km de aeropuerto · 🚌 3.5km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261216",
     "taxId": "0904994795001",
@@ -713,7 +931,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0904994795001.001.2011196",
     "rooms": [
       {
-    "id": "hostal-premier-inn-cama-matrimonial",
+        "id": "hostal-premier-inn-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -767,22 +985,27 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hotel",
     "category": "2 Estrellas",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
     "address": "Av. 4 de Noviembre y Calle 109",
-    "image": "https://images.unsplash.com/photo-1566665797739-1674de7a421a?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.955244,
+    "lng": -80.682109,
+    "image": "https://images.unsplash.com/photo-1561501900-3701fa6a0864?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 188,
     "priceFrom": 40,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 2 Estrellas). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 5.8km de playa · ✈️ 600m de aeropuerto · 🚌 1.0km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261243",
     "taxId": "0913279089001",
@@ -790,7 +1013,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0913279089001.001.2003235",
     "rooms": [
       {
-    "id": "pikeiro-blue-cama-matrimonial",
+        "id": "pikeiro-blue-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -844,22 +1067,29 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "1 Estrella",
     "parroquia": "SAN LORENZO",
-    "parish": "San Lorenzo","city": "Manta - San Lorenzo (Faro y Reserva)",
-    "address": "Playa El Murciélago, Malecón Escénico Local 11",
-    "image": "https://images.unsplash.com/photo-1598928506311-c55ded91a20c?w=800&h=500&fit=crop&auto=format",
+    "parish": "San Lorenzo",
+    "city": "Manta - San Lorenzo (Pacoche)",
+    "address": "Vía Costanera Pacoche - San Lorenzo Km 1.5",
+    "lat": -1.0628,
+    "lng": -80.9035,
+    "image": "https://images.unsplash.com/photo-1571003123894-1f0594d2b5d9?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 205,
     "priceFrom": 18,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - San Lorenzo (Faro y Reserva), ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector San lorenzo · Manta",
+    "distance": "🏖️ 23.1km de playa · ✈️ 27.8km de aeropuerto · 🚌 26.8km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261270",
     "taxId": "0921306098001",
@@ -867,7 +1097,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0921306098001.002.2011092",
     "rooms": [
       {
-    "id": "hostal-san-lorenzo-cama-matrimonial",
+        "id": "hostal-san-lorenzo-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -924,15 +1154,20 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Malecón Escénico",
     "address": "Vía Costanera Sur Km 13, Malecón Escénico",
-    "image": "https://images.unsplash.com/photo-1564501049412-61c2a3083791?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.952093,
+    "lng": -80.733595,
+    "image": "https://images.unsplash.com/photo-1584132967334-10e028bd69f7?w=800&h=500&fit=crop&auto=format",
     "rating": 4.6,
     "reviews": 83,
     "priceFrom": 50,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "WiFi Alta Velocidad",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -941,7 +1176,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostería - 3 Estrellas). Ubicado en Manta - Malecón Escénico, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 900m de playa · ✈️ 6.0km de aeropuerto · 🚌 5.8km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261297",
     "taxId": "0927852277001",
@@ -949,7 +1184,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0927852277001.001.7002579",
     "rooms": [
       {
-    "id": "hosteria-el-bosque-cama-matrimonial",
+        "id": "hosteria-el-bosque-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -1007,15 +1242,19 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hotel",
     "category": "3 Estrellas",
     "parroquia": "TARQUI",
-    "parish": "Tarqui","city": "Manta - Tarqui",
+    "parish": "Tarqui",
+    "city": "Manta - Tarqui",
     "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 22",
-    "image": "https://images.unsplash.com/photo-1578683010236-d716f9a3f461?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.955284,
+    "lng": -80.710934,
+    "image": "https://images.unsplash.com/photo-1596436889106-be35e843f974?w=800&h=500&fit=crop&auto=format",
     "rating": 4.4,
     "reviews": 106,
     "priceFrom": 55,
     "tags": [
       "Piscina",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -1026,7 +1265,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 3 Estrellas). Ubicado en Manta - Tarqui, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Tarqui · Manta",
+    "distance": "🏖️ 2.8km de playa · ✈️ 3.5km de aeropuerto · 🚌 3.3km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 261324",
     "taxId": "0950683375001",
@@ -1034,7 +1273,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0950683375001.002.2015111",
     "rooms": [
       {
-    "id": "hotel-marina-breeze-cama-matrimonial",
+        "id": "hotel-marina-breeze-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -1092,17 +1331,23 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "3 Estrellas",
     "parroquia": "SAN LORENZO",
-    "parish": "San Lorenzo","city": "Manta - San Lorenzo (Faro y Reserva)",
-    "address": "Av. Flavio Reyes y Calle 28",
-    "image": "https://images.unsplash.com/photo-1618773928121-c32242e63f39?w=800&h=500&fit=crop&auto=format",
+    "parish": "San Lorenzo",
+    "city": "Manta - San Lorenzo (Pacoche)",
+    "address": "Calle Principal de San Lorenzo hacia El Faro",
+    "lat": -1.0636,
+    "lng": -80.9042,
+    "image": "https://images.unsplash.com/photo-1512918728675-ed5a9ecdebfd?w=800&h=500&fit=crop&auto=format",
     "rating": 4.2,
     "reviews": 129,
     "priceFrom": 60,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "WiFi Alta Velocidad",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -1111,7 +1356,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 3 Estrellas). Ubicado en Manta - San Lorenzo (Faro y Reserva), ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector San lorenzo · Manta",
+    "distance": "🏖️ 23.2km de playa · ✈️ 27.9km de aeropuerto · 🚌 26.9km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261351",
     "taxId": "0959920927001",
@@ -1119,7 +1364,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0959920927001.001.2003064",
     "rooms": [
       {
-    "id": "the-lookout-hostel-cama-matrimonial",
+        "id": "the-lookout-hostel-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -1180,20 +1425,26 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Centro Comercial",
     "address": "Vía a Barbasquillo Km 3.5",
-    "image": "https://images.unsplash.com/photo-1566665797739-1674de7a421a?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.959425,
+    "lng": -80.751046,
+    "image": "https://images.unsplash.com/photo-1576013551627-0cc20b96c2a7?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 93,
     "priceFrom": 40,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Centro Comercial, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.6km de playa · ✈️ 8.0km de aeropuerto · 🚌 7.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261378",
     "taxId": "0961914934001",
@@ -1201,7 +1452,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0961914934001.002.2001842",
     "rooms": [
       {
-    "id": "hostal-la-gaviota-dorada-de-manta-cama-matrimonial",
+        "id": "hostal-la-gaviota-dorada-de-manta-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -1255,17 +1506,23 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "3 Estrellas",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
     "address": "Av. 4 de Noviembre y Calle 100",
-    "image": "https://images.unsplash.com/photo-1591088398332-8a7791972843?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.957845,
+    "lng": -80.679703,
+    "image": "https://images.unsplash.com/photo-1568495248636-6432b97bd949?w=800&h=500&fit=crop&auto=format",
     "rating": 4.5,
     "reviews": 175,
     "priceFrom": 45,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "WiFi Alta Velocidad",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -1274,7 +1531,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 3 Estrellas). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 6.1km de playa · ✈️ 900m de aeropuerto · 🚌 800m de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261405",
     "taxId": "0963198379001",
@@ -1282,7 +1539,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0963198379001.001.2001820",
     "rooms": [
       {
-    "id": "hostal-malania-cama-matrimonial",
+        "id": "hostal-malania-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -1342,17 +1599,22 @@ export const MANTA_HOTELS: Hotel[] = [
     "parroquia": "MANTA",
     "parish": "Manta",
     "city": "Manta - Barbasquillo",
-    "address": "Playa El Murciélago, Malecón Escénico Local 17",
-    "image": "https://images.unsplash.com/photo-1571003123894-1f0594d2b5d9?w=800&h=500&fit=crop&auto=format",
+    "address": "Av. Flavio Reyes y Calle 18",
+    "lat": -0.959239,
+    "lng": -80.751273,
+    "image": "https://images.unsplash.com/photo-1573843981267-be1999ff37cd?w=800&h=500&fit=crop&auto=format",
     "rating": 4.3,
     "reviews": 198,
     "priceFrom": 50,
     "tags": [
-      "Frente al Mar",
+      "Pet Friendly (Admite Mascotas)",
       "Piscina",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -1361,7 +1623,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 3 Estrellas). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.6km de playa · ✈️ 8.0km de aeropuerto · 🚌 7.6km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 261432",
     "taxId": "0963925045001",
@@ -1369,7 +1631,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0963925045001.001.2001911",
     "rooms": [
       {
-    "id": "hostal-canarias-cama-matrimonial",
+        "id": "hostal-canarias-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -1427,18 +1689,25 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "3 Estrellas",
     "parroquia": "SANTA MARIANITA",
-    "parish": "Santa Marianita","city": "Manta - Santa Marianita (Playa Kite)",
-    "address": "Vía Costanera Sur Km 19, Santa Marianita (Playa Kite)",
-    "image": "https://images.unsplash.com/photo-1564501049412-61c2a3083791?w=800&h=500&fit=crop&auto=format",
+    "parish": "Santa Marianita",
+    "city": "Manta - Santa Marianita (Playa Kite)",
+    "address": "Playa Santa Marianita Centro, Primera Línea del Mar",
+    "lat": -0.9955,
+    "lng": -80.8375,
+    "image": "https://images.unsplash.com/photo-1549294413-26f195200c16?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 221,
     "priceFrom": 55,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "Cerca de la Playa",
       "WiFi Alta Velocidad",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea",
+      "Frente al Mar"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -1447,7 +1716,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 3 Estrellas). Ubicado en Manta - Santa Marianita (Playa Kite), ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Santa marianita · Manta",
+    "distance": "🏖️ 13.0km de playa · ✈️ 18.2km de aeropuerto · 🚌 17.5km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261459",
     "taxId": "0964994115001",
@@ -1455,7 +1724,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0964994115001.001.2002928",
     "rooms": [
       {
-    "id": "hostal-intiquilla-cama-matrimonial",
+        "id": "hostal-intiquilla-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -1515,14 +1784,17 @@ export const MANTA_HOTELS: Hotel[] = [
     "parroquia": "MANTA",
     "parish": "Manta",
     "city": "Manta - Centro Comercial",
-    "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 28",
-    "image": "https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?w=800&h=500&fit=crop&auto=format",
+    "address": "Km 1.5 Vía a Barbasquillo (Frente al Mar)",
+    "lat": -0.9444,
+    "lng": -80.7490,
+    "image": "https://images.unsplash.com/photo-1590490360182-c33d57733427?w=800&h=500&fit=crop&auto=format",
     "rating": 4.5,
     "reviews": 366,
     "priceFrom": 145,
     "tags": [
       "Piscina",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -1541,7 +1813,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Concierge"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 5 Estrellas). Ubicado en Manta - Centro Comercial, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.8km de playa · ✈️ 7.7km de aeropuerto · 🚌 7.7km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 261486",
     "taxId": "0991429360001",
@@ -1549,7 +1821,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0991429360001.002.2000384",
     "rooms": [
       {
-    "id": "mantahost-hotel-cama-king",
+        "id": "mantahost-hotel-cama-king",
         "type": "Habitación King Premium con Vista al Mar",
         "beds": "1 Cama King Size (2x2m)",
         "capacity": 2,
@@ -1611,20 +1883,24 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Malecón Escénico",
     "address": "Av. Flavio Reyes y Calle 16",
-    "image": "https://images.unsplash.com/photo-1566665797739-1674de7a421a?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.95338,
+    "lng": -80.732664,
+    "image": "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 178,
     "priceFrom": 40,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 2 Estrellas). Ubicado en Manta - Malecón Escénico, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.0km de playa · ✈️ 5.9km de aeropuerto · 🚌 5.7km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261513",
     "taxId": "0992669780001",
@@ -1632,7 +1908,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0992669780001.002.7002570",
     "rooms": [
       {
-    "id": "hotel-porto-velho-cama-matrimonial",
+        "id": "hotel-porto-velho-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -1688,15 +1964,18 @@ export const MANTA_HOTELS: Hotel[] = [
     "parroquia": "MANTA",
     "parish": "Manta",
     "city": "Manta - Barbasquillo",
-    "address": "Vía a Barbasquillo Km 1.5",
-    "image": "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800&h=500&fit=crop&auto=format",
+    "address": "Vía a Barbasquillo Km 1.5, Frente al Mar",
+    "lat": -0.957685,
+    "lng": -80.751624,
+    "image": "https://images.unsplash.com/photo-1445019980597-93fa8acb246c?w=800&h=500&fit=crop&auto=format",
     "rating": 4.4,
     "reviews": 440,
     "priceFrom": 175,
     "tags": [
       "Frente al Mar",
       "Piscina",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -1715,7 +1994,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Concierge"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 5 Estrellas). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.6km de playa · ✈️ 8.0km de aeropuerto · 🚌 7.7km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 261540",
     "taxId": "0992855592001",
@@ -1723,7 +2002,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "0992855592001.002.2001345",
     "rooms": [
       {
-    "id": "hotel-sail-plaza-manta-cama-king",
+        "id": "hotel-sail-plaza-manta-cama-king",
         "type": "Habitación King Premium con Vista al Mar",
         "beds": "1 Cama King Size (2x2m)",
         "capacity": 2,
@@ -1785,14 +2064,17 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - El Murciélago",
     "address": "Av. 4 de Noviembre y Calle 106",
-    "image": "https://images.unsplash.com/photo-1591088398332-8a7791972843?w=800&h=500&fit=crop&auto=format",
-    "rating": 4.0,
+    "lat": -0.952099,
+    "lng": -80.731667,
+    "image": "https://images.unsplash.com/photo-1596394516093-501ba68a0ba6?w=800&h=500&fit=crop&auto=format",
+    "rating": 4,
     "reviews": 313,
     "priceFrom": 50,
     "tags": [
       "Cerca de la Playa",
       "WiFi Alta Velocidad",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -1803,7 +2085,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 3 Estrellas). Ubicado en Manta - El Murciélago, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 900m de playa · ✈️ 5.7km de aeropuerto · 🚌 5.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261567",
     "taxId": "1002180394001",
@@ -1811,7 +2093,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1002180394001.001.2011087",
     "rooms": [
       {
-    "id": "goldenmar-cama-matrimonial",
+        "id": "goldenmar-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -1871,21 +2153,27 @@ export const MANTA_HOTELS: Hotel[] = [
     "parroquia": "MANTA",
     "parish": "Manta",
     "city": "Manta - Centro Comercial",
-    "address": "Playa El Murciélago, Malecón Escénico Local 23",
-    "image": "https://images.unsplash.com/photo-1445019980597-93fa8acb246c?w=800&h=500&fit=crop&auto=format",
+    "address": "Av. Flavio Reyes y Calle 18",
+    "lat": -0.951032,
+    "lng": -80.72418,
+    "image": "https://images.unsplash.com/photo-1566665797739-1674de7a421a?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 49,
     "priceFrom": 34,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 2 Estrellas). Ubicado en Manta - Centro Comercial, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.3km de playa · ✈️ 4.9km de aeropuerto · 🚌 4.8km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261594",
     "taxId": "1300071402001",
@@ -1893,7 +2181,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1300071402001.001.7002568",
     "rooms": [
       {
-    "id": "pacifico-cama-matrimonial",
+        "id": "pacifico-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -1950,15 +2238,20 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Malecón Escénico",
     "address": "Vía Costanera Sur Km 15, Malecón Escénico",
-    "image": "https://images.unsplash.com/photo-1564501049412-61c2a3083791?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.952723,
+    "lng": -80.73411,
+    "image": "https://images.unsplash.com/photo-1591088398332-8a7791972843?w=800&h=500&fit=crop&auto=format",
     "rating": 4.3,
     "reviews": 109,
     "priceFrom": 60,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "WiFi Alta Velocidad",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -1967,7 +2260,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 3 Estrellas). Ubicado en Manta - Malecón Escénico, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.0km de playa · ✈️ 6.0km de aeropuerto · 🚌 5.8km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261621",
     "taxId": "1300165410001",
@@ -1975,7 +2268,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1300165410001.001.7008805",
     "rooms": [
       {
-    "id": "maria-jose-cama-matrimonial",
+        "id": "maria-jose-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -2036,21 +2329,25 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Barbasquillo",
     "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 14",
-    "image": "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.956939,
+    "lng": -80.749478,
+    "image": "https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 83,
     "priceFrom": 26,
     "tags": [
-      "Frente al Mar",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
+      "Parqueadero gratuito",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.3km de playa · ✈️ 7.8km de aeropuerto · 🚌 7.4km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261648",
     "taxId": "1300414156001",
@@ -2058,7 +2355,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1300414156001.002.2000964",
     "rooms": [
       {
-    "id": "jacintita-cama-matrimonial",
+        "id": "jacintita-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -2115,13 +2412,16 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - El Murciélago",
     "address": "Av. Flavio Reyes y Calle 22",
-    "image": "https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.953902,
+    "lng": -80.732276,
+    "image": "https://images.unsplash.com/photo-1507652313519-d4e9174996dd?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 100,
     "priceFrom": 28,
     "tags": [
       "Cerca de la Playa",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -2129,7 +2429,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 2 Estrellas). Ubicado en Manta - El Murciélago, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.1km de playa · ✈️ 5.8km de aeropuerto · 🚌 5.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261675",
     "taxId": "1300630330001",
@@ -2137,7 +2437,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1300630330001.004.7008806",
     "rooms": [
       {
-    "id": "leo-hotel-cama-matrimonial",
+        "id": "leo-hotel-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -2191,14 +2491,18 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hotel",
     "category": "2 Estrellas",
     "parroquia": "TARQUI",
-    "parish": "Tarqui","city": "Manta - Tarqui",
-    "address": "Vía a Barbasquillo Km 3.5",
-    "image": "https://images.unsplash.com/photo-1507652313519-d4e9174996dd?w=800&h=500&fit=crop&auto=format",
+    "parish": "Tarqui",
+    "city": "Manta - Tarqui",
+    "address": "Av. 105 y Calle 102, Barrio Tarqui",
+    "lat": -0.954,
+    "lng": -80.709077,
+    "image": "https://images.unsplash.com/photo-1517840901100-8179e982acb7?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 117,
     "priceFrom": 31,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -2206,7 +2510,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 2 Estrellas). Ubicado en Manta - Tarqui, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Tarqui · Manta",
+    "distance": "🏖️ 2.9km de playa · ✈️ 3.3km de aeropuerto · 🚌 3.1km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261702",
     "taxId": "1301845341001",
@@ -2214,7 +2518,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1301845341001.001.2001834",
     "rooms": [
       {
-    "id": "hotel-torres-del-norte-cama-matrimonial",
+        "id": "hotel-torres-del-norte-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -2268,22 +2572,29 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "1 Estrella",
     "parroquia": "SAN LORENZO",
-    "parish": "San Lorenzo","city": "Manta - San Lorenzo (Faro y Reserva)",
+    "parish": "San Lorenzo",
+    "city": "Manta - San Lorenzo (Pacoche)",
     "address": "Av. 4 de Noviembre y Calle 112",
-    "image": "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?w=800&h=500&fit=crop&auto=format",
+    "lat": -1.0642,
+    "lng": -80.9038,
+    "image": "https://images.unsplash.com/photo-1499793983690-e29da59ef1c2?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 134,
     "priceFrom": 22,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - San Lorenzo (Faro y Reserva), ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector San lorenzo · Manta",
+    "distance": "🏖️ 23.2km de playa · ✈️ 27.9km de aeropuerto · 🚌 26.9km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261729",
     "taxId": "1302014756001",
@@ -2291,7 +2602,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1302014756001.002.2011118",
     "rooms": [
       {
-    "id": "hostal-la-tortuga-cama-matrimonial",
+        "id": "hostal-la-tortuga-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -2347,22 +2658,27 @@ export const MANTA_HOTELS: Hotel[] = [
     "parroquia": "MANTA",
     "parish": "Manta",
     "city": "Manta - Barbasquillo",
-    "address": "Playa El Murciélago, Malecón Escénico Local 29",
-    "image": "https://images.unsplash.com/photo-1616047006789-b7af5afb8c20?w=800&h=500&fit=crop&auto=format",
+    "address": "Av. Barbasquillo Km 2",
+    "lat": -0.959417,
+    "lng": -80.75154,
+    "image": "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 151,
     "priceFrom": 24,
     "tags": [
-      "Frente al Mar",
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.7km de playa · ✈️ 8.0km de aeropuerto · 🚌 7.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261756",
     "taxId": "1302486046001",
@@ -2370,7 +2686,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1302486046001.002.5000199",
     "rooms": [
       {
-    "id": "hostal-perlamar-cama-matrimonial",
+        "id": "hostal-perlamar-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -2424,22 +2740,29 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "2 Estrellas",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
     "address": "Vía Costanera Sur Km 21, Los Esteros",
-    "image": "https://images.unsplash.com/photo-1566665797739-1674de7a421a?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.954971,
+    "lng": -80.693396,
+    "image": "https://images.unsplash.com/photo-1510414842594-a61752afb894?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 168,
     "priceFrom": 40,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 4.6km de playa · ✈️ 1.6km de aeropuerto · 🚌 1.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261783",
     "taxId": "1302606627001",
@@ -2447,7 +2770,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1302606627001.001.2001391",
     "rooms": [
       {
-    "id": "hostal-los-cactus-cama-matrimonial",
+        "id": "hostal-los-cactus-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -2504,20 +2827,26 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Centro Comercial",
     "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 20",
-    "image": "https://images.unsplash.com/photo-1598928506311-c55ded91a20c?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.950759,
+    "lng": -80.72259,
+    "image": "https://images.unsplash.com/photo-1470770841072-f978cf4d019e?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 185,
     "priceFrom": 18,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Centro Comercial, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.4km de playa · ✈️ 4.7km de aeropuerto · 🚌 4.7km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261810",
     "taxId": "1303415739001",
@@ -2525,7 +2854,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1303415739001.001.7001535",
     "rooms": [
       {
-    "id": "maryormar-cama-matrimonial",
+        "id": "maryormar-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -2582,13 +2911,16 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Malecón Escénico",
     "address": "Av. Flavio Reyes y Calle 28",
-    "image": "https://images.unsplash.com/photo-1563273410-ca16d83b2cce?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.950748,
+    "lng": -80.7346,
+    "image": "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?w=800&h=500&fit=crop&auto=format",
     "rating": 4.6,
     "reviews": 397,
     "priceFrom": 82,
     "tags": [
       "WiFi Alta Velocidad",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -2603,7 +2935,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Room Service 24h"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 4 Estrellas). Ubicado en Manta - Malecón Escénico, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 800m de playa · ✈️ 6.1km de aeropuerto · 🚌 5.9km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 261837",
     "taxId": "1303479826001",
@@ -2611,7 +2943,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1303479826001.001.7007718",
     "rooms": [
       {
-    "id": "hotel-hamilton-cama-king",
+        "id": "hotel-hamilton-cama-king",
         "type": "Habitación King Premium con Vista al Mar",
         "beds": "1 Cama King Size (2x2m)",
         "capacity": 2,
@@ -2673,14 +3005,17 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Barbasquillo",
     "address": "Vía a Barbasquillo Km 1.5",
-    "image": "https://images.unsplash.com/photo-1596394516093-501ba68a0ba6?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.958049,
+    "lng": -80.750878,
+    "image": "https://images.unsplash.com/photo-1586611292717-f828b167408c?w=800&h=500&fit=crop&auto=format",
     "rating": 4.6,
     "reviews": 316,
     "priceFrom": 55,
     "tags": [
-      "Frente al Mar",
       "Piscina",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
       "WiFi gratis",
@@ -2691,7 +3026,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 3 Estrellas). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.5km de playa · ✈️ 7.9km de aeropuerto · 🚌 7.6km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 261864",
     "taxId": "1303501033001",
@@ -2699,7 +3034,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1303501033001.001.7007229",
     "rooms": [
       {
-    "id": "mar-y-tierra-cama-matrimonial",
+        "id": "mar-y-tierra-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -2760,21 +3095,27 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - El Murciélago",
     "address": "Av. 4 de Noviembre y Calle 103",
-    "image": "https://images.unsplash.com/photo-1590073242678-70ee3fc28e8e?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.952507,
+    "lng": -80.732934,
+    "image": "https://images.unsplash.com/photo-1598928506311-c55ded91a20c?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 56,
     "priceFrom": 37,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "Cerca de la Playa",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - El Murciélago, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 900m de playa · ✈️ 5.9km de aeropuerto · 🚌 5.7km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261891",
     "taxId": "1303591422001",
@@ -2782,7 +3123,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1303591422001.001.7008801",
     "rooms": [
       {
-    "id": "maria-fernanda-cama-matrimonial",
+        "id": "maria-fernanda-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -2838,13 +3179,16 @@ export const MANTA_HOTELS: Hotel[] = [
     "parroquia": "MANTA",
     "parish": "Manta",
     "city": "Manta - Centro Comercial",
-    "address": "Playa El Murciélago, Malecón Escénico Local 35",
-    "image": "https://images.unsplash.com/photo-1566665797739-1674de7a421a?w=800&h=500&fit=crop&auto=format",
+    "address": "Av. Flavio Reyes y Calle 25",
+    "lat": -0.951317,
+    "lng": -80.723142,
+    "image": "https://images.unsplash.com/photo-1563298723-dcfebaa392e3?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 73,
     "priceFrom": 40,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -2852,7 +3196,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Centro Comercial, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.4km de playa · ✈️ 4.8km de aeropuerto · 🚌 4.7km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261918",
     "taxId": "1303652547001",
@@ -2860,7 +3204,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1303652547001.001.7001530",
     "rooms": [
       {
-    "id": "playa-murcielago-cama-matrimonial",
+        "id": "playa-murcielago-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -2914,17 +3258,23 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "3 Estrellas",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
     "address": "Vía Costanera Sur Km 17, Los Esteros",
-    "image": "https://images.unsplash.com/photo-1564501049412-61c2a3083791?w=800&h=500&fit=crop&auto=format",
-    "rating": 4.0,
+    "lat": -0.9548,
+    "lng": -80.690677,
+    "image": "https://images.unsplash.com/photo-1574643156929-51fa098b0394?w=800&h=500&fit=crop&auto=format",
+    "rating": 4,
     "reviews": 135,
     "priceFrom": 45,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "WiFi Alta Velocidad",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -2933,7 +3283,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 3 Estrellas). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 4.9km de playa · ✈️ 1.3km de aeropuerto · 🚌 1.4km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261945",
     "taxId": "1303756934001",
@@ -2941,7 +3291,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1303756934001.002.2011056",
     "rooms": [
       {
-    "id": "hostal-plata-de-mar-cama-matrimonial",
+        "id": "hostal-plata-de-mar-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -3002,21 +3352,26 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Barbasquillo",
     "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 26",
-    "image": "https://images.unsplash.com/photo-1507652313519-d4e9174996dd?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.959624,
+    "lng": -80.750139,
+    "image": "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 107,
     "priceFrom": 31,
     "tags": [
-      "Frente al Mar",
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.6km de playa · ✈️ 7.9km de aeropuerto · 🚌 7.5km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261972",
     "taxId": "1304035684001",
@@ -3024,7 +3379,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1304035684001.001.7008803",
     "rooms": [
       {
-    "id": "hostal-mi-kasa-cama-matrimonial",
+        "id": "hostal-mi-kasa-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -3081,21 +3436,25 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - El Murciélago",
     "address": "Av. Flavio Reyes y Calle 16",
-    "image": "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.95082,
+    "lng": -80.733598,
+    "image": "https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 124,
     "priceFrom": 22,
     "tags": [
       "Cerca de la Playa",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - El Murciélago, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 800m de playa · ✈️ 6.0km de aeropuerto · 🚌 5.8km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 261999",
     "taxId": "1304309915001",
@@ -3103,7 +3462,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1304309915001.002.7008808",
     "rooms": [
       {
-    "id": "del-mar-cama-matrimonial",
+        "id": "del-mar-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -3160,12 +3519,15 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Centro Comercial",
     "address": "Vía a Barbasquillo Km 3.5",
-    "image": "https://images.unsplash.com/photo-1616047006789-b7af5afb8c20?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.958122,
+    "lng": -80.749505,
+    "image": "https://images.unsplash.com/photo-1513694203232-719a280e022f?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 141,
     "priceFrom": 24,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -3173,7 +3535,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Centro Comercial, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.4km de playa · ✈️ 7.8km de aeropuerto · 🚌 7.4km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262026",
     "taxId": "1304572165001",
@@ -3181,7 +3543,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1304572165001.001.7001522",
     "rooms": [
       {
-    "id": "rosa-mar-cama-matrimonial",
+        "id": "rosa-mar-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -3238,20 +3600,24 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Malecón Escénico",
     "address": "Av. 4 de Noviembre y Calle 109",
-    "image": "https://images.unsplash.com/photo-1566665797739-1674de7a421a?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.953857,
+    "lng": -80.731912,
+    "image": "https://images.unsplash.com/photo-1493809842364-78817add7ffb?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 158,
     "priceFrom": 40,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Malecón Escénico, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.1km de playa · ✈️ 5.8km de aeropuerto · 🚌 5.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262053",
     "taxId": "1304923038001",
@@ -3259,7 +3625,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1304923038001.002.7007245",
     "rooms": [
       {
-    "id": "avellan-cama-matrimonial",
+        "id": "avellan-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -3313,14 +3679,18 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "2 Estrellas",
     "parroquia": "TARQUI",
-    "parish": "Tarqui","city": "Manta - Tarqui",
-    "address": "Playa El Murciélago, Malecón Escénico Local 41",
-    "image": "https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800&h=500&fit=crop&auto=format",
+    "parish": "Tarqui",
+    "city": "Manta - Tarqui",
+    "address": "Av. 108 y Calle 103, Zona Comercial Tarqui",
+    "lat": -0.955749,
+    "lng": -80.70738,
+    "image": "https://images.unsplash.com/photo-1518780664697-55e3ad937233?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 175,
     "priceFrom": 28,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -3328,7 +3698,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Tarqui, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Tarqui · Manta",
+    "distance": "🏖️ 3.1km de playa · ✈️ 3.1km de aeropuerto · 🚌 2.9km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262080",
     "taxId": "1304989526001",
@@ -3336,7 +3706,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1304989526001.001.2010917",
     "rooms": [
       {
-    "id": "cabanas-las-velas-cama-matrimonial",
+        "id": "cabanas-las-velas-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -3393,13 +3763,16 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - El Murciélago",
     "address": "Vía Costanera Sur Km 13, El Murciélago",
-    "image": "https://images.unsplash.com/photo-1507652313519-d4e9174996dd?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.952267,
+    "lng": -80.732143,
+    "image": "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 192,
     "priceFrom": 31,
     "tags": [
       "Cerca de la Playa",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -3407,7 +3780,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 2 Estrellas). Ubicado en Manta - El Murciélago, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 900m de playa · ✈️ 5.8km de aeropuerto · 🚌 5.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262107",
     "taxId": "1305272187001",
@@ -3415,7 +3788,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1305272187001.004.2015221",
     "rooms": [
       {
-    "id": "hotel-oceanik-cama-matrimonial",
+        "id": "hotel-oceanik-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -3472,20 +3845,26 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Centro Comercial",
     "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 12",
-    "image": "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.952877,
+    "lng": -80.723181,
+    "image": "https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 209,
     "priceFrom": 22,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Centro Comercial, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.5km de playa · ✈️ 4.8km de aeropuerto · 🚌 4.7km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262134",
     "taxId": "1305966838001",
@@ -3493,7 +3872,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1305966838001.002.2014932",
     "rooms": [
       {
-    "id": "hostal-manakin-cama-matrimonial",
+        "id": "hostal-manakin-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -3547,22 +3926,30 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "1 Estrella",
     "parroquia": "TARQUI",
-    "parish": "Tarqui","city": "Manta - Tarqui",
-    "address": "Av. Flavio Reyes y Calle 22",
-    "image": "https://images.unsplash.com/photo-1616047006789-b7af5afb8c20?w=800&h=500&fit=crop&auto=format",
+    "parish": "Tarqui",
+    "city": "Manta - Tarqui",
+    "address": "Malecón de Tarqui y Calle 102, Frente a la Playa",
+    "lat": -0.957686,
+    "lng": -80.705166,
+    "image": "https://images.unsplash.com/photo-1515263487990-61b07816b324?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 46,
     "priceFrom": 24,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea",
+      "Frente al Mar"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Tarqui, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Tarqui · Manta",
+    "distance": "🏖️ 3.4km de playa · ✈️ 2.9km de aeropuerto · 🚌 2.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262161",
     "taxId": "1306112101001",
@@ -3570,7 +3957,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1306112101001.001.2011108",
     "rooms": [
       {
-    "id": "hostal-malecon-blue-cama-matrimonial",
+        "id": "hostal-malecon-blue-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -3627,16 +4014,21 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Barbasquillo",
     "address": "Vía a Barbasquillo Km 1.5",
-    "image": "https://images.unsplash.com/photo-1596394516093-501ba68a0ba6?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.957678,
+    "lng": -80.749373,
+    "image": "https://images.unsplash.com/photo-1494526585095-c41746248156?w=800&h=500&fit=crop&auto=format",
     "rating": 4.3,
     "reviews": 92,
     "priceFrom": 65,
     "tags": [
-      "Frente al Mar",
+      "Pet Friendly (Admite Mascotas)",
       "Piscina",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -3645,7 +4037,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 3 Estrellas). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.4km de playa · ✈️ 7.8km de aeropuerto · 🚌 7.4km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 262188",
     "taxId": "1306112911001",
@@ -3653,7 +4045,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1306112911001.001.2011465",
     "rooms": [
       {
-    "id": "hostal-manakin-45-cama-matrimonial",
+        "id": "hostal-manakin-45-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -3711,15 +4103,19 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hotel",
     "category": "3 Estrellas",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
     "address": "Av. 4 de Noviembre y Calle 100",
-    "image": "https://images.unsplash.com/photo-1591088398332-8a7791972843?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.956833,
+    "lng": -80.688437,
+    "image": "https://images.unsplash.com/photo-1501183638710-841dd1904471?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 115,
     "priceFrom": 45,
     "tags": [
       "WiFi Alta Velocidad",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -3730,7 +4126,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 3 Estrellas). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 5.2km de playa · ✈️ 1.2km de aeropuerto · 🚌 1.0km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262215",
     "taxId": "1306375682001",
@@ -3738,7 +4134,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1306375682001.001.2001272",
     "rooms": [
       {
-    "id": "manta-airport-hotel-cama-matrimonial",
+        "id": "manta-airport-hotel-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -3796,22 +4192,27 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "1 Estrella",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
-    "address": "Playa El Murciélago, Malecón Escénico Local 47",
-    "image": "https://images.unsplash.com/photo-1595526114035-0d45ed16cfbf?w=800&h=500&fit=crop&auto=format",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
+    "address": "Barrio Los Almendros, Calle Principal y Av. 103",
+    "lat": -0.955993,
+    "lng": -80.686733,
+    "image": "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 97,
     "priceFrom": 20,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 5.3km de playa · ✈️ 1.0km de aeropuerto · 🚌 1.0km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262242",
     "taxId": "1306882463001",
@@ -3819,7 +4220,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1306882463001.001.7009733",
     "rooms": [
       {
-    "id": "dorita-cama-matrimonial",
+        "id": "dorita-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -3876,20 +4277,25 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Malecón Escénico",
     "address": "Vía Costanera Sur Km 19, Malecón Escénico",
-    "image": "https://images.unsplash.com/photo-1445019980597-93fa8acb246c?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.950268,
+    "lng": -80.733126,
+    "image": "https://images.unsplash.com/photo-1505691938895-1758d7feb511?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 114,
     "priceFrom": 34,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Malecón Escénico, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 700m de playa · ✈️ 5.9km de aeropuerto · 🚌 5.8km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262269",
     "taxId": "1306887868001",
@@ -3897,7 +4303,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1306887868001.001.5000053",
     "rooms": [
       {
-    "id": "hostal-sisu-cama-matrimonial",
+        "id": "hostal-sisu-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -3951,22 +4357,28 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "2 Estrellas",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
     "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 18",
-    "image": "https://images.unsplash.com/photo-1590073242678-70ee3fc28e8e?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.957404,
+    "lng": -80.68391,
+    "image": "https://images.unsplash.com/photo-1533750516457-a7f992034fec?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 131,
     "priceFrom": 37,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 5.7km de playa · ✈️ 900m de aeropuerto · 🚌 800m de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262296",
     "taxId": "1307112332001",
@@ -3974,7 +4386,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1307112332001.002.2011047",
     "rooms": [
       {
-    "id": "hostal-paris-cama-matrimonial",
+        "id": "hostal-paris-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -4028,22 +4440,30 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "1 Estrella",
     "parroquia": "TARQUI",
-    "parish": "Tarqui","city": "Manta - Tarqui",
-    "address": "Av. Flavio Reyes y Calle 28",
-    "image": "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800&h=500&fit=crop&auto=format",
+    "parish": "Tarqui",
+    "city": "Manta - Tarqui",
+    "address": "Malecón de Tarqui y Calle 106, Frente a la Playa",
+    "lat": -0.957524,
+    "lng": -80.7145,
+    "image": "https://images.unsplash.com/photo-1555854877-bab0e564b8d5?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 148,
     "priceFrom": 26,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea",
+      "Frente al Mar"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Tarqui, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Tarqui · Manta",
+    "distance": "🏖️ 2.5km de playa · ✈️ 3.9km de aeropuerto · 🚌 3.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262323",
     "taxId": "1307382224001",
@@ -4051,7 +4471,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1307382224001.001.2014028",
     "rooms": [
       {
-    "id": "playa-imperial-hostal-cama-matrimonial",
+        "id": "playa-imperial-hostal-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -4105,23 +4525,30 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "1 Estrella",
     "parroquia": "SANTA MARIANITA",
-    "parish": "Santa Marianita","city": "Manta - Santa Marianita (Playa Kite)",
-    "address": "Vía a Barbasquillo Km 3.5",
-    "image": "https://images.unsplash.com/photo-1598928506311-c55ded91a20c?w=800&h=500&fit=crop&auto=format",
+    "parish": "Santa Marianita",
+    "city": "Manta - Santa Marianita (Playa Kite)",
+    "address": "Sector Punta La Barca, Frente a la Playa Kite",
+    "lat": -0.9975,
+    "lng": -80.8378,
+    "image": "https://images.unsplash.com/photo-1520277739336-7bf67edfa768?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 165,
     "priceFrom": 18,
     "tags": [
-      "Frente al Mar",
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Santa Marianita (Playa Kite), ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Santa marianita · Manta",
+    "distance": "🏖️ 13.1km de playa · ✈️ 18.3km de aeropuerto · 🚌 17.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262350",
     "taxId": "1307426682001",
@@ -4129,7 +4556,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1307426682001.002.2002913",
     "rooms": [
       {
-    "id": "hostal-la-caida-del-sol-cama-matrimonial",
+        "id": "hostal-la-caida-del-sol-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -4183,22 +4610,28 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "2 Estrellas",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
     "address": "Av. 4 de Noviembre y Calle 106",
-    "image": "https://images.unsplash.com/photo-1507652313519-d4e9174996dd?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.956399,
+    "lng": -80.681764,
+    "image": "https://images.unsplash.com/photo-1502005229762-ee1b2b8ab32f?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 182,
     "priceFrom": 31,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 5.9km de playa · ✈️ 700m de aeropuerto · 🚌 900m de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262377",
     "taxId": "1307763712001",
@@ -4206,7 +4639,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1307763712001.006.2001957",
     "rooms": [
       {
-    "id": "hostal-baumer-cama-matrimonial",
+        "id": "hostal-baumer-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -4262,17 +4695,22 @@ export const MANTA_HOTELS: Hotel[] = [
     "parroquia": "MANTA",
     "parish": "Manta",
     "city": "Manta - Barbasquillo",
-    "address": "Playa El Murciélago, Malecón Escénico Local 53",
-    "image": "https://images.unsplash.com/photo-1571003123894-1f0594d2b5d9?w=800&h=500&fit=crop&auto=format",
+    "address": "Av. 24 y Calle 14, Barrio Córdova",
+    "lat": -0.959494,
+    "lng": -80.752,
+    "image": "https://images.unsplash.com/photo-1564013799919-ab600027ffc6?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 276,
     "priceFrom": 55,
     "tags": [
-      "Frente al Mar",
+      "Pet Friendly (Admite Mascotas)",
       "Piscina",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -4281,7 +4719,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 3 Estrellas). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.7km de playa · ✈️ 8.1km de aeropuerto · 🚌 7.7km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 262404",
     "taxId": "1307983179001",
@@ -4289,7 +4727,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1307983179001.001.7009762",
     "rooms": [
       {
-    "id": "casa-umina-cama-matrimonial",
+        "id": "casa-umina-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -4347,22 +4785,29 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hotel",
     "category": "2 Estrellas",
     "parroquia": "TARQUI",
-    "parish": "Tarqui","city": "Manta - Tarqui",
+    "parish": "Tarqui",
+    "city": "Manta - Tarqui",
     "address": "Vía Costanera Sur Km 15, Tarqui",
-    "image": "https://images.unsplash.com/photo-1590073242678-70ee3fc28e8e?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.954,
+    "lng": -80.713125,
+    "image": "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 36,
     "priceFrom": 37,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 2 Estrellas). Ubicado en Manta - Tarqui, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Tarqui · Manta",
+    "distance": "🏖️ 2.5km de playa · ✈️ 3.7km de aeropuerto · 🚌 3.5km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262431",
     "taxId": "1308127222001",
@@ -4370,7 +4815,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1308127222001.001.5000174",
     "rooms": [
       {
-    "id": "hotel-mayita-cama-matrimonial",
+        "id": "hotel-mayita-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -4424,22 +4869,29 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "2 Estrellas",
     "parroquia": "TARQUI",
-    "parish": "Tarqui","city": "Manta - Tarqui",
+    "parish": "Tarqui",
+    "city": "Manta - Tarqui",
     "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 24",
-    "image": "https://images.unsplash.com/photo-1566665797739-1674de7a421a?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.95457,
+    "lng": -80.711097,
+    "image": "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 53,
     "priceFrom": 40,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Tarqui, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Tarqui · Manta",
+    "distance": "🏖️ 2.7km de playa · ✈️ 3.5km de aeropuerto · 🚌 3.3km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262458",
     "taxId": "1308360138001",
@@ -4447,7 +4899,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1308360138001.004.2014192",
     "rooms": [
       {
-    "id": "hostal-brisas-del-pacifico-m-s-cama-matrimonial",
+        "id": "hostal-brisas-del-pacifico-m-s-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -4500,24 +4952,30 @@ export const MANTA_HOTELS: Hotel[] = [
     "stars": 2,
     "classification": "Hostal",
     "category": "2 Estrellas",
-    "parroquia": "MANTA",
-    "parish": "Manta",
+    "parroquia": "TARQUI",
+    "parish": "Tarqui",
     "city": "Manta - Tarqui",
-    "address": "Av. Flavio Reyes y Calle 16",
-    "image": "https://images.unsplash.com/photo-1598928506311-c55ded91a20c?w=800&h=500&fit=crop&auto=format",
+    "address": "Av. 109 y Calle 104, Tarqui Centro",
+    "lat": -0.954828,
+    "lng": -80.712614,
+    "image": "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 70,
     "priceFrom": 18,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Tarqui, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Tarqui · Manta",
+    "distance": "🏖️ 2.6km de playa · ✈️ 3.7km de aeropuerto · 🚌 3.5km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262485",
     "taxId": "1308444916001",
@@ -4525,7 +4983,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1308444916001.002.7008907",
     "rooms": [
       {
-    "id": "jordan-cama-matrimonial",
+        "id": "jordan-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -4582,21 +5040,27 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Barbasquillo",
     "address": "Vía a Barbasquillo Km 1.5",
-    "image": "https://images.unsplash.com/photo-1507652313519-d4e9174996dd?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.957646,
+    "lng": -80.751697,
+    "image": "https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 87,
     "priceFrom": 31,
     "tags": [
-      "Frente al Mar",
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.6km de playa · ✈️ 8.0km de aeropuerto · 🚌 7.7km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262512",
     "taxId": "1308444916001",
@@ -4604,7 +5068,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1308444916001.004.2000298",
     "rooms": [
       {
-    "id": "hostal-jordan-ii-cama-matrimonial",
+        "id": "hostal-jordan-ii-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -4661,21 +5125,26 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - El Murciélago",
     "address": "Av. 4 de Noviembre y Calle 112",
-    "image": "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.950175,
+    "lng": -80.731716,
+    "image": "https://images.unsplash.com/photo-1600566753376-12c8ab7fb75b?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 104,
     "priceFrom": 22,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "Cerca de la Playa",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - El Murciélago, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 700m de playa · ✈️ 5.7km de aeropuerto · 🚌 5.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262539",
     "taxId": "1308660941001",
@@ -4683,7 +5152,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1308660941001.002.2001733",
     "rooms": [
       {
-    "id": "veranera-hostal-cama-matrimonial",
+        "id": "veranera-hostal-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -4739,21 +5208,27 @@ export const MANTA_HOTELS: Hotel[] = [
     "parroquia": "MANTA",
     "parish": "Manta",
     "city": "Manta - Centro Comercial",
-    "address": "Playa El Murciélago, Malecón Escénico Local 59",
-    "image": "https://images.unsplash.com/photo-1616047006789-b7af5afb8c20?w=800&h=500&fit=crop&auto=format",
+    "address": "Av. 4 de Noviembre y Calle 11",
+    "lat": -0.952922,
+    "lng": -80.723742,
+    "image": "https://images.unsplash.com/photo-1600585154526-990dced4db0d?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 121,
     "priceFrom": 24,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Centro Comercial, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.4km de playa · ✈️ 4.9km de aeropuerto · 🚌 4.7km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262566",
     "taxId": "1308853553001",
@@ -4761,7 +5236,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1308853553001.001.2011139",
     "rooms": [
       {
-    "id": "hostal-los-mantas-i-cama-matrimonial",
+        "id": "hostal-los-mantas-i-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -4818,20 +5293,25 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Malecón Escénico",
     "address": "Vía Costanera Sur Km 21, Malecón Escénico",
-    "image": "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.953467,
+    "lng": -80.731313,
+    "image": "https://images.unsplash.com/photo-1600573472550-8090b5e0745e?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 138,
     "priceFrom": 26,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Malecón Escénico, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.1km de playa · ✈️ 5.7km de aeropuerto · 🚌 5.5km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262593",
     "taxId": "1308853553001",
@@ -4839,7 +5319,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1308853553001.004.2001336",
     "rooms": [
       {
-    "id": "hostal-costa-verde-cama-matrimonial",
+        "id": "hostal-costa-verde-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -4896,21 +5376,26 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Barbasquillo",
     "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 10",
-    "image": "https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.959592,
+    "lng": -80.750521,
+    "image": "https://images.unsplash.com/photo-1499793983690-e29da59ef1c2?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 155,
     "priceFrom": 28,
     "tags": [
-      "Frente al Mar",
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.6km de playa · ✈️ 7.9km de aeropuerto · 🚌 7.5km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262620",
     "taxId": "1309064481001",
@@ -4918,7 +5403,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1309064481001.001.7007242",
     "rooms": [
       {
-    "id": "hostal-blue-pacific-cama-matrimonial",
+        "id": "hostal-blue-pacific-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -4972,14 +5457,18 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hotel",
     "category": "2 Estrellas",
     "parroquia": "TARQUI",
-    "parish": "Tarqui","city": "Manta - Tarqui",
-    "address": "Av. Flavio Reyes y Calle 22",
-    "image": "https://images.unsplash.com/photo-1507652313519-d4e9174996dd?w=800&h=500&fit=crop&auto=format",
+    "parish": "Tarqui",
+    "city": "Manta - Tarqui",
+    "address": "Malecón de Tarqui y Calle 105, Frente al Astillero",
+    "lat": -0.954714,
+    "lng": -80.708704,
+    "image": "https://images.unsplash.com/photo-1470770841072-f978cf4d019e?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 172,
     "priceFrom": 31,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -4987,7 +5476,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 2 Estrellas). Ubicado en Manta - Tarqui, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Tarqui · Manta",
+    "distance": "🏖️ 3.0km de playa · ✈️ 3.2km de aeropuerto · 🚌 3.1km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262647",
     "taxId": "1309661054001",
@@ -4995,7 +5484,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1309661054001.002.2001028",
     "rooms": [
       {
-    "id": "hotel-araguaney-cama-matrimonial",
+        "id": "hotel-araguaney-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -5049,14 +5538,18 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hotel",
     "category": "2 Estrellas",
     "parroquia": "TARQUI",
-    "parish": "Tarqui","city": "Manta - Tarqui",
-    "address": "Vía a Barbasquillo Km 3.5",
-    "image": "https://images.unsplash.com/photo-1445019980597-93fa8acb246c?w=800&h=500&fit=crop&auto=format",
+    "parish": "Tarqui",
+    "city": "Manta - Tarqui",
+    "address": "Av. 106 y Calle 101, Sector Playita Mía",
+    "lat": -0.955602,
+    "lng": -80.706651,
+    "image": "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 189,
     "priceFrom": 34,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -5064,7 +5557,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 2 Estrellas). Ubicado en Manta - Tarqui, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Tarqui · Manta",
+    "distance": "🏖️ 3.2km de playa · ✈️ 3.0km de aeropuerto · 🚌 2.8km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262674",
     "taxId": "1309661112001",
@@ -5072,7 +5565,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1309661112001.004.2015173",
     "rooms": [
       {
-    "id": "hotel-boulevard-1-cama-matrimonial",
+        "id": "hotel-boulevard-1-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -5126,15 +5619,19 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hotel",
     "category": "3 Estrellas",
     "parroquia": "TARQUI",
-    "parish": "Tarqui","city": "Manta - Tarqui",
+    "parish": "Tarqui",
+    "city": "Manta - Tarqui",
     "address": "Av. 4 de Noviembre y Calle 103",
-    "image": "https://images.unsplash.com/photo-1591088398332-8a7791972843?w=800&h=500&fit=crop&auto=format",
-    "rating": 4.0,
+    "lat": -0.955896,
+    "lng": -80.704611,
+    "image": "https://images.unsplash.com/photo-1510414842594-a61752afb894?w=800&h=500&fit=crop&auto=format",
+    "rating": 4,
     "reviews": 279,
     "priceFrom": 60,
     "tags": [
       "WiFi Alta Velocidad",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -5145,7 +5642,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 3 Estrellas). Ubicado en Manta - Tarqui, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Tarqui · Manta",
+    "distance": "🏖️ 3.4km de playa · ✈️ 2.8km de aeropuerto · 🚌 2.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262701",
     "taxId": "1309702288001",
@@ -5153,7 +5650,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1309702288001.005.2015209",
     "rooms": [
       {
-    "id": "tepools-cama-matrimonial",
+        "id": "tepools-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -5213,14 +5710,17 @@ export const MANTA_HOTELS: Hotel[] = [
     "parroquia": "MANTA",
     "parish": "Manta",
     "city": "Manta - Barbasquillo",
-    "address": "Playa El Murciélago, Malecón Escénico Local 65",
-    "image": "https://images.unsplash.com/photo-1566665797739-1674de7a421a?w=800&h=500&fit=crop&auto=format",
+    "address": "Av. Flavio Reyes y Calle 18",
+    "lat": -0.958371,
+    "lng": -80.751102,
+    "image": "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 43,
     "priceFrom": 40,
     "tags": [
-      "Frente al Mar",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
       "WiFi gratis",
@@ -5228,7 +5728,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 2 Estrellas). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.6km de playa · ✈️ 8.0km de aeropuerto · 🚌 7.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262728",
     "taxId": "1309902771001",
@@ -5236,7 +5736,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1309902771001.999.7008811",
     "rooms": [
       {
-    "id": "minotauro-cama-matrimonial",
+        "id": "minotauro-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -5290,22 +5790,29 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "2 Estrellas",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
     "address": "Vía Costanera Sur Km 17, Los Esteros",
-    "image": "https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.956287,
+    "lng": -80.67957,
+    "image": "https://images.unsplash.com/photo-1511497584788-87676104235f?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 60,
     "priceFrom": 28,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 6.1km de playa · ✈️ 700m de aeropuerto · 🚌 1.0km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262755",
     "taxId": "1310227275001",
@@ -5313,7 +5820,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1310227275001.004.2013350",
     "rooms": [
       {
-    "id": "hostal-piazolla-cama-matrimonial",
+        "id": "hostal-piazolla-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -5367,22 +5874,29 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hotel",
     "category": "2 Estrellas",
     "parroquia": "TARQUI",
-    "parish": "Tarqui","city": "Manta - Tarqui",
+    "parish": "Tarqui",
+    "city": "Manta - Tarqui",
     "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 16",
-    "image": "https://images.unsplash.com/photo-1507652313519-d4e9174996dd?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.954,
+    "lng": -80.7145,
+    "image": "https://images.unsplash.com/photo-1501785888041-af3ef285b470?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 77,
     "priceFrom": 31,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 2 Estrellas). Ubicado en Manta - Tarqui, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Tarqui · Manta",
+    "distance": "🏖️ 2.3km de playa · ✈️ 3.9km de aeropuerto · 🚌 3.7km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262782",
     "taxId": "1310314057001",
@@ -5390,7 +5904,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1310314057001.003.2015481",
     "rooms": [
       {
-    "id": "hotel-old-navy-cama-matrimonial",
+        "id": "hotel-old-navy-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -5444,22 +5958,29 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "1 Estrella",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
-    "address": "Av. Flavio Reyes y Calle 28",
-    "image": "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?w=800&h=500&fit=crop&auto=format",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
+    "address": "Barrio La Florita, Frente al Mar, Los Esteros",
+    "lat": -0.957047,
+    "lng": -80.693303,
+    "image": "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 94,
     "priceFrom": 22,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 4.6km de playa · ✈️ 1.7km de aeropuerto · 🚌 1.4km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262809",
     "taxId": "1310355944001",
@@ -5467,7 +5988,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1310355944001.003.2002352",
     "rooms": [
       {
-    "id": "san-roque-hostal-cama-matrimonial",
+        "id": "san-roque-hostal-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -5524,14 +6045,17 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Barbasquillo",
     "address": "Vía a Barbasquillo Km 1.5",
-    "image": "https://images.unsplash.com/photo-1596394516093-501ba68a0ba6?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.957041,
+    "lng": -80.751399,
+    "image": "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=800&h=500&fit=crop&auto=format",
     "rating": 4.4,
     "reviews": 144,
     "priceFrom": 60,
     "tags": [
-      "Frente al Mar",
       "Piscina",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
       "WiFi gratis",
@@ -5542,7 +6066,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 3 Estrellas). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.5km de playa · ✈️ 8.0km de aeropuerto · 🚌 7.6km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 262836",
     "taxId": "1310412935001",
@@ -5550,7 +6074,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1310412935001.001.7001586",
     "rooms": [
       {
-    "id": "hotel-yormari-cama-matrimonial",
+        "id": "hotel-yormari-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -5608,22 +6132,28 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "1 Estrella",
     "parroquia": "TARQUI",
-    "parish": "Tarqui","city": "Manta - Tarqui",
+    "parish": "Tarqui",
+    "city": "Manta - Tarqui",
     "address": "Av. 4 de Noviembre y Calle 109",
-    "image": "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.955365,
+    "lng": -80.713035,
+    "image": "https://images.unsplash.com/photo-1488646953014-85cb44e25828?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 128,
     "priceFrom": 26,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Tarqui, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Tarqui · Manta",
+    "distance": "🏖️ 2.6km de playa · ✈️ 3.7km de aeropuerto · 🚌 3.5km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262863",
     "taxId": "1311435018001",
@@ -5631,7 +6161,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1311435018001.001.2013339",
     "rooms": [
       {
-    "id": "hostal-internacional-del-pacifico-cama-matrimonial",
+        "id": "hostal-internacional-del-pacifico-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -5687,21 +6217,26 @@ export const MANTA_HOTELS: Hotel[] = [
     "parroquia": "MANTA",
     "parish": "Manta",
     "city": "Manta - Centro Comercial",
-    "address": "Playa El Murciélago, Malecón Escénico Local 71",
-    "image": "https://images.unsplash.com/photo-1598928506311-c55ded91a20c?w=800&h=500&fit=crop&auto=format",
+    "address": "Av. 4 de Noviembre y Calle 11",
+    "lat": -0.952514,
+    "lng": -80.722872,
+    "image": "https://images.unsplash.com/photo-1534447677768-be436bb09401?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 145,
     "priceFrom": 18,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Centro Comercial, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.5km de playa · ✈️ 4.8km de aeropuerto · 🚌 4.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262890",
     "taxId": "1311772139001",
@@ -5709,7 +6244,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1311772139001.001.7001567",
     "rooms": [
       {
-    "id": "hostal-porto-alegre-cama-matrimonial",
+        "id": "hostal-porto-alegre-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -5766,13 +6301,16 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Malecón Escénico",
     "address": "Vía Costanera Sur Km 13, Malecón Escénico",
-    "image": "https://images.unsplash.com/photo-1564501049412-61c2a3083791?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.95284,
+    "lng": -80.733315,
+    "image": "https://images.unsplash.com/photo-1437719417032-8595fd9e9dc6?w=800&h=500&fit=crop&auto=format",
     "rating": 4.5,
     "reviews": 213,
     "priceFrom": 50,
     "tags": [
       "WiFi Alta Velocidad",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -5783,7 +6321,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 3 Estrellas). Ubicado en Manta - Malecón Escénico, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.0km de playa · ✈️ 5.9km de aeropuerto · 🚌 5.7km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262917",
     "taxId": "1311847907001",
@@ -5791,7 +6329,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1311847907001.001.2015426",
     "rooms": [
       {
-    "id": "habitaciones-sky-cama-matrimonial",
+        "id": "habitaciones-sky-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -5849,22 +6387,29 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hotel",
     "category": "2 Estrellas",
     "parroquia": "ELOY ALFARO",
-    "parish": "Eloy Alfaro","city": "Manta - Eloy Alfaro",
-    "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 22",
-    "image": "https://images.unsplash.com/photo-1445019980597-93fa8acb246c?w=800&h=500&fit=crop&auto=format",
+    "parish": "Eloy Alfaro",
+    "city": "Manta - Eloy Alfaro",
+    "address": "Av. 4 de Noviembre y Calle 312, Eloy Alfaro",
+    "lat": -0.968,
+    "lng": -80.686,
+    "image": "https://images.unsplash.com/photo-1473496169904-658ba7c44d8a?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 179,
     "priceFrom": 34,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 2 Estrellas). Ubicado en Manta - Eloy Alfaro, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Eloy alfaro · Manta",
+    "distance": "🏖️ 5.9km de playa · ✈️ 2.1km de aeropuerto · 🚌 500m de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262944",
     "taxId": "1313413013001",
@@ -5872,7 +6417,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1313413013001.001.5000017",
     "rooms": [
       {
-    "id": "luz-de-aurora-hotel-cama-matrimonial",
+        "id": "luz-de-aurora-hotel-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -5926,23 +6471,31 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "1 Estrella",
     "parroquia": "SANTA MARIANITA",
-    "parish": "Santa Marianita","city": "Manta - Santa Marianita (Playa Kite)",
-    "address": "Av. Flavio Reyes y Calle 16",
-    "image": "https://images.unsplash.com/photo-1616047006789-b7af5afb8c20?w=800&h=500&fit=crop&auto=format",
+    "parish": "Santa Marianita",
+    "city": "Manta - Santa Marianita (Playa Kite)",
+    "address": "Playa Santa Marianita, Sector Punta La Barca (Kitesurf)",
+    "lat": -0.9995,
+    "lng": -80.8372,
+    "image": "https://images.unsplash.com/photo-1508873696983-2df5293cb92b?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 196,
     "priceFrom": 24,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "Cerca de la Playa",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea",
+      "Frente al Mar"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Santa Marianita (Playa Kite), ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Santa marianita · Manta",
+    "distance": "🏖️ 13.1km de playa · ✈️ 18.3km de aeropuerto · 🚌 17.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262971",
     "taxId": "1313591370001",
@@ -5950,7 +6503,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1313591370001.001.2013080",
     "rooms": [
       {
-    "id": "hostalcabana-punta-la-barca-cama-matrimonial",
+        "id": "hostalcabana-punta-la-barca-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -6004,22 +6557,28 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "2 Estrellas",
     "parroquia": "TARQUI",
-    "parish": "Tarqui","city": "Manta - Tarqui",
-    "address": "Vía a Barbasquillo Km 3.5",
-    "image": "https://images.unsplash.com/photo-1566665797739-1674de7a421a?w=800&h=500&fit=crop&auto=format",
+    "parish": "Tarqui",
+    "city": "Manta - Tarqui",
+    "address": "Av. 108 y Calle 105, Parroquia Tarqui",
+    "lat": -0.954,
+    "lng": -80.710945,
+    "image": "https://images.unsplash.com/photo-1515238152791-8216bfdf89a7?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 213,
     "priceFrom": 40,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Tarqui, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Tarqui · Manta",
+    "distance": "🏖️ 2.7km de playa · ✈️ 3.5km de aeropuerto · 🚌 3.3km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 262998",
     "taxId": "1314685171001",
@@ -6027,7 +6586,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1314685171001.003.2014330",
     "rooms": [
       {
-    "id": "hostal-la-pinta-cama-matrimonial",
+        "id": "hostal-la-pinta-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -6081,17 +6640,23 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "3 Estrellas",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
     "address": "Av. 4 de Noviembre y Calle 100",
-    "image": "https://images.unsplash.com/photo-1591088398332-8a7791972843?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.956721,
+    "lng": -80.690942,
+    "image": "https://images.unsplash.com/photo-1471922694855-fa59acdb3605?w=800&h=500&fit=crop&auto=format",
     "rating": 4.4,
     "reviews": 305,
     "priceFrom": 45,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "WiFi Alta Velocidad",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -6100,7 +6665,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 3 Estrellas). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 4.9km de playa · ✈️ 1.4km de aeropuerto · 🚌 1.2km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263025",
     "taxId": "1315075885001",
@@ -6108,7 +6673,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1315075885001.002.2011013",
     "rooms": [
       {
-    "id": "hostal-amelia-de-la-rosa-cama-matrimonial",
+        "id": "hostal-amelia-de-la-rosa-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -6166,22 +6731,28 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "1 Estrella",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
-    "address": "Playa El Murciélago, Malecón Escénico Local 77",
-    "image": "https://images.unsplash.com/photo-1595526114035-0d45ed16cfbf?w=800&h=500&fit=crop&auto=format",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
+    "address": "Av. 102 y Calle 118, Los Esteros",
+    "lat": -0.955591,
+    "lng": -80.688366,
+    "image": "https://images.unsplash.com/photo-1506929562872-bb421503ef21?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 67,
     "priceFrom": 20,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 5.1km de playa · ✈️ 1.1km de aeropuerto · 🚌 1.2km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263052",
     "taxId": "1315728533001",
@@ -6189,7 +6760,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1315728533001.002.2015148",
     "rooms": [
       {
-    "id": "hostal-las-orquideas-cama-matrimonial",
+        "id": "hostal-las-orquideas-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -6243,22 +6814,28 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "1 Estrella",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
     "address": "Vía Costanera Sur Km 19, Los Esteros",
-    "image": "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.956214,
+    "lng": -80.68624,
+    "image": "https://images.unsplash.com/photo-1448375240586-882707db888b?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 84,
     "priceFrom": 22,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 5.4km de playa · ✈️ 1.0km de aeropuerto · 🚌 1.0km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263079",
     "taxId": "1315728905001",
@@ -6266,7 +6843,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1315728905001.002.2015471",
     "rooms": [
       {
-    "id": "hostal-los-tres-reyes-cama-matrimonial",
+        "id": "hostal-los-tres-reyes-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -6322,21 +6899,27 @@ export const MANTA_HOTELS: Hotel[] = [
     "parroquia": "MANTA",
     "parish": "Manta",
     "city": "Manta - Centro Comercial",
-    "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 28",
-    "image": "https://images.unsplash.com/photo-1590073242678-70ee3fc28e8e?w=800&h=500&fit=crop&auto=format",
+    "address": "Km 1.5 Vía a Barbasquillo (Frente al Mar)",
+    "lat": -0.951476,
+    "lng": -80.723283,
+    "image": "https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 101,
     "priceFrom": 37,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Centro Comercial, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.4km de playa · ✈️ 4.8km de aeropuerto · 🚌 4.7km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263106",
     "taxId": "1350113237001",
@@ -6344,7 +6927,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1350113237001.001.2014084",
     "rooms": [
       {
-    "id": "hostal-porlamar-cama-matrimonial",
+        "id": "hostal-porlamar-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -6401,15 +6984,20 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Malecón Escénico",
     "address": "Av. Flavio Reyes y Calle 22",
-    "image": "https://images.unsplash.com/photo-1618773928121-c32242e63f39?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.952219,
+    "lng": -80.731299,
+    "image": "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?w=800&h=500&fit=crop&auto=format",
     "rating": 4.3,
     "reviews": 147,
     "priceFrom": 65,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "WiFi Alta Velocidad",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -6418,7 +7006,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 3 Estrellas). Ubicado en Manta - Malecón Escénico, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 900m de playa · ✈️ 5.7km de aeropuerto · 🚌 5.5km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263133",
     "taxId": "1351080062001",
@@ -6426,7 +7014,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1351080062001.003.2015682",
     "rooms": [
       {
-    "id": "hostal-oromar-cama-matrimonial",
+        "id": "hostal-oromar-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -6485,18 +7073,23 @@ export const MANTA_HOTELS: Hotel[] = [
     "category": "5 Estrellas",
     "parroquia": "MANTA",
     "parish": "Manta",
-    "city": "Manta - Barbasquillo",
-    "address": "Vía a Barbasquillo Km 1.5",
-    "image": "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800&h=500&fit=crop&auto=format",
+    "city": "Manta - El Murciélago",
+    "address": "Malecón Jaime Chávez Gutiérrez y Calle 23, Frente a Playa El Murciélago",
+    "lat": -0.9452,
+    "lng": -80.7328,
+    "image": "https://images.unsplash.com/photo-1544984243-ec57ea16fe25?w=800&h=500&fit=crop&auto=format",
     "rating": 4.4,
     "reviews": 410,
     "priceFrom": 165,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "Frente al Mar",
       "Piscina",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -6513,7 +7106,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Concierge"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 5 Estrellas). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 100m de playa · ✈️ 5.9km de aeropuerto · 🚌 5.9km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 263160",
     "taxId": "1390142389001",
@@ -6521,7 +7114,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1390142389001.001.2000206",
     "rooms": [
       {
-    "id": "hotel-oro-verde-cama-king",
+        "id": "hotel-oro-verde-cama-king",
         "type": "Habitación King Premium con Vista al Mar",
         "beds": "1 Cama King Size (2x2m)",
         "capacity": 2,
@@ -6583,16 +7176,21 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - El Murciélago",
     "address": "Av. 4 de Noviembre y Calle 106",
-    "image": "https://images.unsplash.com/photo-1584132967334-10e028bd69f7?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.952297,
+    "lng": -80.73229,
+    "image": "https://images.unsplash.com/photo-1580587771525-78b9dba3b914?w=800&h=500&fit=crop&auto=format",
     "rating": 4.6,
     "reviews": 447,
     "priceFrom": 82,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "Cerca de la Playa",
       "WiFi Alta Velocidad",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -6605,7 +7203,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Room Service 24h"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 4 Estrellas). Ubicado en Manta - El Murciélago, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 900m de playa · ✈️ 5.8km de aeropuerto · 🚌 5.6km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 263187",
     "taxId": "1391739680001",
@@ -6613,7 +7211,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1391739680001.002.7008798",
     "rooms": [
       {
-    "id": "hotel-perla-spondylus-cama-king",
+        "id": "hotel-perla-spondylus-cama-king",
         "type": "Habitación King Premium con Vista al Mar",
         "beds": "1 Cama King Size (2x2m)",
         "capacity": 2,
@@ -6674,14 +7272,17 @@ export const MANTA_HOTELS: Hotel[] = [
     "parroquia": "MANTA",
     "parish": "Manta",
     "city": "Manta - Centro Comercial",
-    "address": "Playa El Murciélago, Malecón Escénico Local 83",
-    "image": "https://images.unsplash.com/photo-1512918728675-ed5a9ecdebfd?w=800&h=500&fit=crop&auto=format",
+    "address": "Av. 2 y Calle 11, Manta Centro",
+    "lat": -0.952805,
+    "lng": -80.72451,
+    "image": "https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?w=800&h=500&fit=crop&auto=format",
     "rating": 4.8,
     "reviews": 484,
     "priceFrom": 89,
     "tags": [
       "Piscina",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -6696,7 +7297,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Room Service 24h"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 4 Estrellas). Ubicado en Manta - Centro Comercial, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.4km de playa · ✈️ 5.0km de aeropuerto · 🚌 4.8km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 263214",
     "taxId": "1391764944001",
@@ -6704,7 +7305,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1391764944001.001.2000220",
     "rooms": [
       {
-    "id": "balandra-hotel-cama-king",
+        "id": "balandra-hotel-cama-king",
         "type": "Habitación King Premium con Vista al Mar",
         "beds": "1 Cama King Size (2x2m)",
         "capacity": 2,
@@ -6763,18 +7364,25 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hotel",
     "category": "3 Estrellas",
     "parroquia": "SANTA MARIANITA",
-    "parish": "Santa Marianita","city": "Manta - Santa Marianita (Playa Kite)",
-    "address": "Vía Costanera Sur Km 15, Santa Marianita (Playa Kite)",
-    "image": "https://images.unsplash.com/photo-1564501049412-61c2a3083791?w=800&h=500&fit=crop&auto=format",
+    "parish": "Santa Marianita",
+    "city": "Manta - Santa Marianita (Playa Kite)",
+    "address": "Playa Santa Marianita, Malecón Rural Kitesurf",
+    "lat": -1.0015,
+    "lng": -80.8369,
+    "image": "https://images.unsplash.com/photo-1570129477492-45c003edd2be?w=800&h=500&fit=crop&auto=format",
     "rating": 4.2,
     "reviews": 239,
     "priceFrom": 60,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "Cerca de la Playa",
       "WiFi Alta Velocidad",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea",
+      "Frente al Mar"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -6783,7 +7391,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 3 Estrellas). Ubicado en Manta - Santa Marianita (Playa Kite), ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Santa marianita · Manta",
+    "distance": "🏖️ 13.2km de playa · ✈️ 18.4km de aeropuerto · 🚌 17.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263241",
     "taxId": "1391765983001",
@@ -6791,7 +7399,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1391765983001.001.7009701",
     "rooms": [
       {
-    "id": "hotel-villakite-cama-matrimonial",
+        "id": "hotel-villakite-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -6849,15 +7457,19 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hotel",
     "category": "4 Estrellas",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
     "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 14",
-    "image": "https://images.unsplash.com/photo-1563629986-97c92e385f66?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.957379,
+    "lng": -80.684265,
+    "image": "https://images.unsplash.com/photo-1572120360610-d971b9d7767c?w=800&h=500&fit=crop&auto=format",
     "rating": 4.7,
     "reviews": 558,
     "priceFrom": 103,
     "tags": [
       "Piscina",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -6872,7 +7484,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Room Service 24h"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 4 Estrellas). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 5.6km de playa · ✈️ 900m de aeropuerto · 🚌 800m de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 263268",
     "taxId": "1391837879001",
@@ -6880,7 +7492,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1391837879001.001.7010862",
     "rooms": [
       {
-    "id": "hotel-aquamarina-cama-king",
+        "id": "hotel-aquamarina-cama-king",
         "type": "Habitación King Premium con Vista al Mar",
         "beds": "1 Cama King Size (2x2m)",
         "capacity": 2,
@@ -6942,14 +7554,17 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - El Murciélago",
     "address": "Av. Flavio Reyes y Calle 28",
-    "image": "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.953152,
+    "lng": -80.731383,
+    "image": "https://images.unsplash.com/photo-1575517111478-7f6afd0973db?w=800&h=500&fit=crop&auto=format",
     "rating": 4.4,
     "reviews": 595,
     "priceFrom": 175,
     "tags": [
       "Cerca de la Playa",
       "WiFi Alta Velocidad",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -6968,7 +7583,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Concierge"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 5 Estrellas). Ubicado en Manta - El Murciélago, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.0km de playa · ✈️ 5.7km de aeropuerto · 🚌 5.5km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 263295",
     "taxId": "1391844697001",
@@ -6976,7 +7591,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1391844697001.001.2014233",
     "rooms": [
       {
-    "id": "hotel-poseidon-cama-king",
+        "id": "hotel-poseidon-cama-king",
         "type": "Habitación King Premium con Vista al Mar",
         "beds": "1 Cama King Size (2x2m)",
         "capacity": 2,
@@ -7038,13 +7653,16 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Centro Comercial",
     "address": "Vía a Barbasquillo Km 3.5",
-    "image": "https://images.unsplash.com/photo-1551882547-ff40c63fe5fa?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.959715,
+    "lng": -80.750041,
+    "image": "https://images.unsplash.com/photo-1576941089067-2de3c901e126?w=800&h=500&fit=crop&auto=format",
     "rating": 4.6,
     "reviews": 182,
     "priceFrom": 82,
     "tags": [
       "Piscina",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -7059,7 +7677,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Room Service 24h"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 4 Estrellas). Ubicado en Manta - Centro Comercial, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.6km de playa · ✈️ 7.9km de aeropuerto · 🚌 7.5km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 263322",
     "taxId": "1391883714001",
@@ -7067,7 +7685,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1391883714001.001.2001996",
     "rooms": [
       {
-    "id": "navio-hotel-cama-king",
+        "id": "navio-hotel-cama-king",
         "type": "Habitación King Premium con Vista al Mar",
         "beds": "1 Cama King Size (2x2m)",
         "capacity": 2,
@@ -7129,13 +7747,16 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Malecón Escénico",
     "address": "Av. 4 de Noviembre y Calle 112",
-    "image": "https://images.unsplash.com/photo-1591088398332-8a7791972843?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.953839,
+    "lng": -80.733311,
+    "image": "https://images.unsplash.com/photo-1582268611958-ebfd161ef9cf?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 81,
     "priceFrom": 55,
     "tags": [
       "WiFi Alta Velocidad",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -7146,7 +7767,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 3 Estrellas). Ubicado en Manta - Malecón Escénico, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.1km de playa · ✈️ 5.9km de aeropuerto · 🚌 5.7km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263349",
     "taxId": "1391922914001",
@@ -7154,7 +7775,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1391922914001.001.2001558",
     "rooms": [
       {
-    "id": "manta-mar-hotel-cama-matrimonial",
+        "id": "manta-mar-hotel-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -7214,22 +7835,28 @@ export const MANTA_HOTELS: Hotel[] = [
     "parroquia": "MANTA",
     "parish": "Manta",
     "city": "Manta - Barbasquillo",
-    "address": "Playa El Murciélago, Malecón Escénico Local 89",
-    "image": "https://images.unsplash.com/photo-1590073242678-70ee3fc28e8e?w=800&h=500&fit=crop&auto=format",
+    "address": "Calle 16 y Av. 23, Manta Centro",
+    "lat": -0.95898,
+    "lng": -80.750822,
+    "image": "https://images.unsplash.com/photo-1583608205776-bfd35f0d9f83?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 91,
     "priceFrom": 37,
     "tags": [
-      "Frente al Mar",
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 2 Estrellas). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.6km de playa · ✈️ 7.9km de aeropuerto · 🚌 7.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263376",
     "taxId": "1391922914001",
@@ -7237,7 +7864,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1391922914001.002.2011640",
     "rooms": [
       {
-    "id": "playa-mar-hotel-cama-matrimonial",
+        "id": "playa-mar-hotel-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -7291,22 +7918,28 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "1 Estrella",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
     "address": "Vía Costanera Sur Km 21, Los Esteros",
-    "image": "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.957747,
+    "lng": -80.682093,
+    "image": "https://images.unsplash.com/photo-1584622650111-993a426fbf0a?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 108,
     "priceFrom": 26,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 5.9km de playa · ✈️ 900m de aeropuerto · 🚌 800m de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263403",
     "taxId": "1391931923001",
@@ -7314,7 +7947,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1391931923001.001.5000114",
     "rooms": [
       {
-    "id": "hostal-internacional-cama-matrimonial",
+        "id": "hostal-internacional-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -7371,12 +8004,15 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Centro Comercial",
     "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 20",
-    "image": "https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.950921,
+    "lng": -80.723004,
+    "image": "https://images.unsplash.com/photo-1588880331179-bc9b93a8cb5e?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 125,
     "priceFrom": 28,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -7384,7 +8020,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 2 Estrellas). Ubicado en Manta - Centro Comercial, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.4km de playa · ✈️ 4.8km de aeropuerto · 🚌 4.7km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263430",
     "taxId": "1391932704001",
@@ -7392,7 +8028,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1391932704001.001.2013369",
     "rooms": [
       {
-    "id": "stella-blu-cama-matrimonial",
+        "id": "stella-blu-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -7449,20 +8085,26 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Malecón Escénico",
     "address": "Av. Flavio Reyes y Calle 16",
-    "image": "https://images.unsplash.com/photo-1507652313519-d4e9174996dd?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.953263,
+    "lng": -80.734456,
+    "image": "https://images.unsplash.com/photo-1592595896551-12b371d546d5?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 142,
     "priceFrom": 31,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Malecón Escénico, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.0km de playa · ✈️ 6.1km de aeropuerto · 🚌 5.9km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263457",
     "taxId": "1391935426001",
@@ -7470,7 +8112,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1391935426001.001.2013379",
     "rooms": [
       {
-    "id": "puerto-manta-hostal-cama-matrimonial",
+        "id": "puerto-manta-hostal-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -7527,13 +8169,16 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Barbasquillo",
     "address": "Vía a Barbasquillo Km 1.5",
-    "image": "https://images.unsplash.com/photo-1445019980597-93fa8acb246c?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.957048,
+    "lng": -80.750444,
+    "image": "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 159,
     "priceFrom": 34,
     "tags": [
-      "Frente al Mar",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
       "WiFi gratis",
@@ -7541,7 +8186,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 2 Estrellas). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.4km de playa · ✈️ 7.9km de aeropuerto · 🚌 7.5km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263484",
     "taxId": "1391935852001",
@@ -7549,7 +8194,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1391935852001.001.2014137",
     "rooms": [
       {
-    "id": "hotel-santa-fe-cama-matrimonial",
+        "id": "hotel-santa-fe-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -7606,14 +8251,17 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - El Murciélago",
     "address": "Av. 4 de Noviembre y Calle 103",
-    "image": "https://images.unsplash.com/photo-1591088398332-8a7791972843?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.95209,
+    "lng": -80.732937,
+    "image": "https://images.unsplash.com/photo-1600585152220-90363fe7e115?w=800&h=500&fit=crop&auto=format",
     "rating": 4.3,
     "reviews": 219,
     "priceFrom": 60,
     "tags": [
       "Cerca de la Playa",
       "WiFi Alta Velocidad",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -7624,7 +8272,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 3 Estrellas). Ubicado en Manta - El Murciélago, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 900m de playa · ✈️ 5.9km de aeropuerto · 🚌 5.7km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263511",
     "taxId": "1391935987001",
@@ -7632,7 +8280,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1391935987001.001.2013356",
     "rooms": [
       {
-    "id": "manta-surf-hotel-cama-matrimonial",
+        "id": "manta-surf-hotel-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -7690,18 +8338,24 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "3 Estrellas",
     "parroquia": "SANTA MARIANITA",
-    "parish": "Santa Marianita","city": "Manta - Santa Marianita (Playa Kite)",
-    "address": "Playa El Murciélago, Malecón Escénico Local 95",
-    "image": "https://images.unsplash.com/photo-1571003123894-1f0594d2b5d9?w=800&h=500&fit=crop&auto=format",
+    "parish": "Santa Marianita",
+    "city": "Manta - Santa Marianita (Playa Kite)",
+    "address": "Playa Santa Marianita, Zona de Escuelas de Kitesurf",
+    "lat": -1.003,
+    "lng": -80.8376,
+    "image": "https://images.unsplash.com/photo-1600607687920-4e2a09cf159d?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 242,
     "priceFrom": 65,
     "tags": [
-      "Frente al Mar",
+      "Pet Friendly (Admite Mascotas)",
       "Piscina",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -7710,7 +8364,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 3 Estrellas). Ubicado en Manta - Santa Marianita (Playa Kite), ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Santa marianita · Manta",
+    "distance": "🏖️ 13.4km de playa · ✈️ 18.5km de aeropuerto · 🚌 17.7km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 263538",
     "taxId": "1391936408001",
@@ -7718,7 +8372,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1391936408001.001.2014921",
     "rooms": [
       {
-    "id": "soga-corp-cama-matrimonial",
+        "id": "soga-corp-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -7776,18 +8430,24 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "3 Estrellas",
     "parroquia": "SAN MATEO",
-    "parish": "San Mateo","city": "Manta - San Mateo (Puerto y Playas)",
-    "address": "Vía Costanera Sur Km 17, San Mateo (Puerto y Playas)",
-    "image": "https://images.unsplash.com/photo-1564501049412-61c2a3083791?w=800&h=500&fit=crop&auto=format",
+    "parish": "San Mateo",
+    "city": "Manta - San Mateo",
+    "address": "Altos de San Mateo, Mirador Olas de Surf",
+    "lat": -0.9632,
+    "lng": -80.8068,
+    "image": "https://images.unsplash.com/photo-1600607687644-c7171b42498b?w=800&h=500&fit=crop&auto=format",
     "rating": 4.6,
     "reviews": 265,
     "priceFrom": 45,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "Cerca de la Playa",
       "WiFi Alta Velocidad",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -7796,7 +8456,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 3 Estrellas). Ubicado en Manta - San Mateo (Puerto y Playas), ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector San mateo · Manta",
+    "distance": "🏖️ 8.5km de playa · ✈️ 14.2km de aeropuerto · 🚌 13.8km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263565",
     "taxId": "1391936934001",
@@ -7804,7 +8464,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1391936934001.002.2014348",
     "rooms": [
       {
-    "id": "d-marv-cama-matrimonial",
+        "id": "d-marv-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -7865,14 +8525,17 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Barbasquillo",
     "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 26",
-    "image": "https://images.unsplash.com/photo-1578683010236-d716f9a3f461?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.956954,
+    "lng": -80.750478,
+    "image": "https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?w=800&h=500&fit=crop&auto=format",
     "rating": 4.4,
     "reviews": 288,
     "priceFrom": 50,
     "tags": [
-      "Frente al Mar",
       "Piscina",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
       "WiFi gratis",
@@ -7883,7 +8546,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 3 Estrellas). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.4km de playa · ✈️ 7.9km de aeropuerto · 🚌 7.5km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 263592",
     "taxId": "1391937207001",
@@ -7891,7 +8554,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1391937207001.001.2014310",
     "rooms": [
       {
-    "id": "hotel-mar-azul-cama-matrimonial",
+        "id": "hotel-mar-azul-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -7952,14 +8615,17 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - El Murciélago",
     "address": "Av. Flavio Reyes y Calle 22",
-    "image": "https://images.unsplash.com/photo-1563273410-ca16d83b2cce?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.952543,
+    "lng": -80.73362,
+    "image": "https://images.unsplash.com/photo-1600566753086-00f18fb6b3ea?w=800&h=500&fit=crop&auto=format",
     "rating": 4.8,
     "reviews": 589,
     "priceFrom": 89,
     "tags": [
       "Cerca de la Playa",
       "WiFi Alta Velocidad",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -7974,7 +8640,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Room Service 24h"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 4 Estrellas). Ubicado en Manta - El Murciélago, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.0km de playa · ✈️ 6.0km de aeropuerto · 🚌 5.8km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 263619",
     "taxId": "1391938892001",
@@ -7982,7 +8648,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1391938892001.001.2015252",
     "rooms": [
       {
-    "id": "hotel-dsh-cama-king",
+        "id": "hotel-dsh-cama-king",
         "type": "Habitación King Premium con Vista al Mar",
         "beds": "1 Cama King Size (2x2m)",
         "capacity": 2,
@@ -8041,18 +8707,24 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hotel",
     "category": "3 Estrellas",
     "parroquia": "SANTA MARIANITA",
-    "parish": "Santa Marianita","city": "Manta - Santa Marianita (Playa Kite)",
-    "address": "Vía a Barbasquillo Km 3.5",
-    "image": "https://images.unsplash.com/photo-1596394516093-501ba68a0ba6?w=800&h=500&fit=crop&auto=format",
-    "rating": 4.0,
+    "parish": "Santa Marianita",
+    "city": "Manta - Santa Marianita (Playa Kite)",
+    "address": "Playa Santa Marianita, Malecón Rural y Calle Principal",
+    "lat": -1.0045,
+    "lng": -80.8371,
+    "image": "https://images.unsplash.com/photo-1600566752355-35792bedcfea?w=800&h=500&fit=crop&auto=format",
+    "rating": 4,
     "reviews": 84,
     "priceFrom": 60,
     "tags": [
-      "Frente al Mar",
+      "Pet Friendly (Admite Mascotas)",
       "Piscina",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -8061,7 +8733,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 3 Estrellas). Ubicado en Manta - Santa Marianita (Playa Kite), ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Santa marianita · Manta",
+    "distance": "🏖️ 13.4km de playa · ✈️ 18.5km de aeropuerto · 🚌 17.7km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 263646",
     "taxId": "1704444544001",
@@ -8069,7 +8741,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1704444544001.004.2001799",
     "rooms": [
       {
-    "id": "hotel-rishuo-cama-matrimonial",
+        "id": "hotel-rishuo-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -8127,22 +8799,28 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "2 Estrellas",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
     "address": "Av. 4 de Noviembre y Calle 109",
-    "image": "https://images.unsplash.com/photo-1566665797739-1674de7a421a?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.957533,
+    "lng": -80.679842,
+    "image": "https://images.unsplash.com/photo-1600573472591-ee6b68d14c68?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 98,
     "priceFrom": 40,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 6.1km de playa · ✈️ 800m de aeropuerto · 🚌 900m de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263673",
     "taxId": "1704768330001",
@@ -8150,7 +8828,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1704768330001.001.2003243",
     "rooms": [
       {
-    "id": "hostal-d-marios-cama-matrimonial",
+        "id": "hostal-d-marios-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -8206,22 +8884,28 @@ export const MANTA_HOTELS: Hotel[] = [
     "parroquia": "MANTA",
     "parish": "Manta",
     "city": "Manta - Barbasquillo",
-    "address": "Playa El Murciélago, Malecón Escénico Local 101",
-    "image": "https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800&h=500&fit=crop&auto=format",
+    "address": "Calle 16 y Av. 23, Manta Centro",
+    "lat": -0.959554,
+    "lng": -80.751298,
+    "image": "https://images.unsplash.com/photo-1600585154363-67eb9e2e2099?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 115,
     "priceFrom": 28,
     "tags": [
-      "Frente al Mar",
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 2 Estrellas). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.7km de playa · ✈️ 8.0km de aeropuerto · 🚌 7.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263700",
     "taxId": "1706464748001",
@@ -8229,7 +8913,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1706464748001.002.2000830",
     "rooms": [
       {
-    "id": "hoteles-manta-real-cama-matrimonial",
+        "id": "hoteles-manta-real-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -8286,21 +8970,27 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - El Murciélago",
     "address": "Vía Costanera Sur Km 13, El Murciélago",
-    "image": "https://images.unsplash.com/photo-1507652313519-d4e9174996dd?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.950736,
+    "lng": -80.734008,
+    "image": "https://images.unsplash.com/photo-1600607688969-a5bfcd646154?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 132,
     "priceFrom": 31,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "Cerca de la Playa",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - El Murciélago, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 800m de playa · ✈️ 6.0km de aeropuerto · 🚌 5.9km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263727",
     "taxId": "1706520267001",
@@ -8308,7 +8998,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1706520267001.002.2003094",
     "rooms": [
       {
-    "id": "hostal-antares-cama-matrimonial",
+        "id": "hostal-antares-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -8365,20 +9055,26 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Centro Comercial",
     "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 12",
-    "image": "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.952079,
+    "lng": -80.724036,
+    "image": "https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 149,
     "priceFrom": 22,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Centro Comercial, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.3km de playa · ✈️ 4.9km de aeropuerto · 🚌 4.8km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263754",
     "taxId": "1708156672001",
@@ -8386,7 +9082,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1708156672001.999.7008816",
     "rooms": [
       {
-    "id": "hostal-oro-y-mar-cama-matrimonial",
+        "id": "hostal-oro-y-mar-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -8443,20 +9139,26 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Malecón Escénico",
     "address": "Av. Flavio Reyes y Calle 28",
-    "image": "https://images.unsplash.com/photo-1616047006789-b7af5afb8c20?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.950991,
+    "lng": -80.733056,
+    "image": "https://images.unsplash.com/photo-1600585154526-990dced4db0d?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 166,
     "priceFrom": 24,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Malecón Escénico, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 800m de playa · ✈️ 5.9km de aeropuerto · 🚌 5.8km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263781",
     "taxId": "1708283302001",
@@ -8464,7 +9166,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1708283302001.006.2014413",
     "rooms": [
       {
-    "id": "hostal-timon-del-shaddai-cama-matrimonial",
+        "id": "hostal-timon-del-shaddai-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -8518,14 +9220,18 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "1 Estrella",
     "parroquia": "LOS ESTEROS",
-    "parish": "Los Esteros","city": "Manta - Los Esteros",
-    "address": "Vía a Barbasquillo Km 1.5",
-    "image": "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800&h=500&fit=crop&auto=format",
+    "parish": "Los Esteros",
+    "city": "Manta - Los Esteros",
+    "address": "Vía Puerto - Aeropuerto Km 2.5, Los Esteros",
+    "lat": -0.9548,
+    "lng": -80.693018,
+    "image": "https://images.unsplash.com/photo-1600566753190-17f0baa2a6c3?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 183,
     "priceFrom": 26,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -8533,7 +9239,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Los Esteros, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Los esteros · Manta",
+    "distance": "🏖️ 4.6km de playa · ✈️ 1.5km de aeropuerto · 🚌 1.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263808",
     "taxId": "1711443182001",
@@ -8541,7 +9247,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1711443182001.001.2011100",
     "rooms": [
       {
-    "id": "blanjop-cama-matrimonial",
+        "id": "blanjop-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -8598,21 +9304,27 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - El Murciélago",
     "address": "Av. 4 de Noviembre y Calle 100",
-    "image": "https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.952276,
+    "lng": -80.732937,
+    "image": "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 200,
     "priceFrom": 28,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "Cerca de la Playa",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - El Murciélago, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 900m de playa · ✈️ 5.9km de aeropuerto · 🚌 5.7km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263835",
     "taxId": "1711555399001",
@@ -8620,7 +9332,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1711555399001.002.2014608",
     "rooms": [
       {
-    "id": "hostal-stockholm-suites-cama-matrimonial",
+        "id": "hostal-stockholm-suites-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -8676,21 +9388,26 @@ export const MANTA_HOTELS: Hotel[] = [
     "parroquia": "MANTA",
     "parish": "Manta",
     "city": "Manta - Centro Comercial",
-    "address": "Playa El Murciélago, Malecón Escénico Local 107",
-    "image": "https://images.unsplash.com/photo-1595526114035-0d45ed16cfbf?w=800&h=500&fit=crop&auto=format",
+    "address": "Av. 2 y Calle 11, Manta Centro",
+    "lat": -0.951395,
+    "lng": -80.72322,
+    "image": "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 37,
     "priceFrom": 20,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - Centro Comercial, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.4km de playa · ✈️ 4.8km de aeropuerto · 🚌 4.7km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263862",
     "taxId": "1715202634001",
@@ -8698,7 +9415,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1715202634001.001.2001717",
     "rooms": [
       {
-    "id": "hostal-jireh-cama-matrimonial",
+        "id": "hostal-jireh-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -8755,20 +9472,26 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Malecón Escénico",
     "address": "Vía Costanera Sur Km 19, Malecón Escénico",
-    "image": "https://images.unsplash.com/photo-1445019980597-93fa8acb246c?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.950871,
+    "lng": -80.733921,
+    "image": "https://images.unsplash.com/photo-1600607687920-4e2a09cf159d?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 54,
     "priceFrom": 34,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Pet Friendly (Admite Mascotas)",
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Malecón Escénico, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 800m de playa · ✈️ 6.0km de aeropuerto · 🚌 5.9km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263889",
     "taxId": "1723341366001",
@@ -8776,7 +9499,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1723341366001.001.2015359",
     "rooms": [
       {
-    "id": "hostal-milan-cama-matrimonial",
+        "id": "hostal-milan-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -8833,13 +9556,16 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Barbasquillo",
     "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 18",
-    "image": "https://images.unsplash.com/photo-1590073242678-70ee3fc28e8e?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.959176,
+    "lng": -80.751311,
+    "image": "https://images.unsplash.com/photo-1600566753376-12c8ab7fb75b?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 71,
     "priceFrom": 37,
     "tags": [
-      "Frente al Mar",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
       "WiFi gratis",
@@ -8847,7 +9573,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 2 Estrellas). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.6km de playa · ✈️ 8.0km de aeropuerto · 🚌 7.6km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263916",
     "taxId": "1724866957001",
@@ -8855,7 +9581,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1724866957001.003.2014572",
     "rooms": [
       {
-    "id": "san-marino-cama-matrimonial",
+        "id": "san-marino-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -8909,23 +9635,30 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "1 Estrella",
     "parroquia": "SAN MATEO",
-    "parish": "San Mateo","city": "Manta - San Mateo (Puerto y Playas)",
-    "address": "Av. Flavio Reyes y Calle 16",
-    "image": "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800&h=500&fit=crop&auto=format",
+    "parish": "San Mateo",
+    "city": "Manta - San Mateo",
+    "address": "San Mateo Centro, Frente al Puerto Pesquero Artesanal",
+    "lat": -0.962,
+    "lng": -80.8058,
+    "image": "https://images.unsplash.com/photo-1600573472550-8090b5e0745e?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 88,
     "priceFrom": 26,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "Cerca de la Playa",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Parqueadero gratuito",
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 1 Estrella). Ubicado en Manta - San Mateo (Puerto y Playas), ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector San mateo · Manta",
+    "distance": "🏖️ 8.3km de playa · ✈️ 14.0km de aeropuerto · 🚌 13.7km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263943",
     "taxId": "1727132308001",
@@ -8933,7 +9666,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1727132308001.002.2003112",
     "rooms": [
       {
-    "id": "hostal-san-mateo-cama-matrimonial",
+        "id": "hostal-san-mateo-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -8987,18 +9720,24 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hostal",
     "category": "3 Estrellas",
     "parroquia": "SANTA MARIANITA",
-    "parish": "Santa Marianita","city": "Manta - Santa Marianita (Playa Kite)",
-    "address": "Vía a Barbasquillo Km 3.5",
-    "image": "https://images.unsplash.com/photo-1596394516093-501ba68a0ba6?w=800&h=500&fit=crop&auto=format",
+    "parish": "Santa Marianita",
+    "city": "Manta - Santa Marianita (Playa Kite)",
+    "address": "Altos de Santa Marianita, Mirador Panorámico",
+    "lat": -1.006,
+    "lng": -80.8367,
+    "image": "https://images.unsplash.com/photo-1600585152220-90363fe7e115?w=800&h=500&fit=crop&auto=format",
     "rating": 4.4,
     "reviews": 110,
     "priceFrom": 45,
     "tags": [
-      "Frente al Mar",
+      "Pet Friendly (Admite Mascotas)",
       "Piscina",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea",
+      "Cerca de la Playa"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -9007,7 +9746,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 3 Estrellas). Ubicado en Manta - Santa Marianita (Playa Kite), ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Santa marianita · Manta",
+    "distance": "🏖️ 13.4km de playa · ✈️ 18.5km de aeropuerto · 🚌 17.7km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 263970",
     "taxId": "1727926618001",
@@ -9015,7 +9754,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1727926618001.004.2011421",
     "rooms": [
       {
-    "id": "villaluna-cama-matrimonial",
+        "id": "villaluna-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -9076,13 +9815,16 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Malecón Escénico",
     "address": "Av. 4 de Noviembre y Calle 106",
-    "image": "https://images.unsplash.com/photo-1591088398332-8a7791972843?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.952921,
+    "lng": -80.733935,
+    "image": "https://images.unsplash.com/photo-1600607687644-c7171b42498b?w=800&h=500&fit=crop&auto=format",
     "rating": 4.2,
     "reviews": 133,
     "priceFrom": 50,
     "tags": [
       "WiFi Alta Velocidad",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -9093,7 +9835,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 3 Estrellas). Ubicado en Manta - Malecón Escénico, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.0km de playa · ✈️ 6.0km de aeropuerto · 🚌 5.8km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 263997",
     "taxId": "1792177022001",
@@ -9101,7 +9843,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1792177022001.002.2013364",
     "rooms": [
       {
-    "id": "hotel-vista-al-mar-cama-matrimonial",
+        "id": "hotel-vista-al-mar-cama-matrimonial",
         "type": "Habitación Matrimonial Queen",
         "beds": "1 Cama Queen o Matrimonial",
         "capacity": 2,
@@ -9161,15 +9903,18 @@ export const MANTA_HOTELS: Hotel[] = [
     "parroquia": "MANTA",
     "parish": "Manta",
     "city": "Manta - Barbasquillo",
-    "address": "Playa El Murciélago, Malecón Escénico Local 113",
-    "image": "https://images.unsplash.com/photo-1571896349842-33c89424de2d?w=800&h=500&fit=crop&auto=format",
+    "address": "Vía a Barbasquillo Km 1.8, Acantilado Frente al Mar",
+    "lat": -0.956859,
+    "lng": -80.751458,
+    "image": "https://images.unsplash.com/photo-1600566753086-00f18fb6b3ea?w=800&h=500&fit=crop&auto=format",
     "rating": 4.8,
     "reviews": 244,
     "priceFrom": 190,
     "tags": [
       "Frente al Mar",
       "Piscina",
-      "10% Servicio Turístico"
+      "10% Servicio Turístico",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -9188,7 +9933,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Concierge"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 5 Estrellas). Ubicado en Manta - Barbasquillo, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 2.5km de playa · ✈️ 8.0km de aeropuerto · 🚌 7.7km de terminal",
     "gravaServicio10": true,
     "phone": "+593 5 264024",
     "taxId": "1792433622001",
@@ -9196,7 +9941,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1792433622001.002.7009760",
     "rooms": [
       {
-    "id": "poseidon-cama-king",
+        "id": "poseidon-cama-king",
         "type": "Habitación King Premium con Vista al Mar",
         "beds": "1 Cama King Size (2x2m)",
         "capacity": 2,
@@ -9258,13 +10003,16 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - El Murciélago",
     "address": "Vía Costanera Sur Km 15, El Murciélago",
-    "image": "https://images.unsplash.com/photo-1590073242678-70ee3fc28e8e?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.953434,
+    "lng": -80.734596,
+    "image": "https://images.unsplash.com/photo-1600566752355-35792bedcfea?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 156,
     "priceFrom": 37,
     "tags": [
       "Cerca de la Playa",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
       "WiFi gratis",
@@ -9272,7 +10020,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 2 Estrellas). Ubicado en Manta - El Murciélago, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.1km de playa · ✈️ 6.1km de aeropuerto · 🚌 5.9km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 264051",
     "taxId": "1805747449001",
@@ -9280,7 +10028,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1805747449001.002.2015467",
     "rooms": [
       {
-    "id": "hotel-agata-cama-matrimonial",
+        "id": "hotel-agata-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -9334,14 +10082,19 @@ export const MANTA_HOTELS: Hotel[] = [
     "classification": "Hotel",
     "category": "2 Estrellas",
     "parroquia": "TARQUI",
-    "parish": "Tarqui","city": "Manta - Tarqui",
-    "address": "Av. Malecón Jaime Chávez Gutiérrez y Calle 24",
-    "image": "https://images.unsplash.com/photo-1566665797739-1674de7a421a?w=800&h=500&fit=crop&auto=format",
+    "parish": "Tarqui",
+    "city": "Manta - Tarqui",
+    "address": "Malecón de Tarqui y Calle 101",
+    "lat": -0.957806,
+    "lng": -80.709002,
+    "image": "https://images.unsplash.com/photo-1600573472591-ee6b68d14c68?w=800&h=500&fit=crop&auto=format",
     "rating": 3.7,
     "reviews": 173,
     "priceFrom": 40,
     "tags": [
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea",
+      "Frente al Mar"
     ],
     "amenities": [
       "WiFi gratis",
@@ -9349,7 +10102,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Recepción"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hotel - 2 Estrellas). Ubicado en Manta - Tarqui, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Tarqui · Manta",
+    "distance": "🏖️ 3.1km de playa · ✈️ 3.3km de aeropuerto · 🚌 3.0km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 264078",
     "taxId": "1900715473001",
@@ -9357,7 +10110,7 @@ export const MANTA_HOTELS: Hotel[] = [
     "regNumber": "1900715473001.002.2015649",
     "rooms": [
       {
-    "id": "hotel-brisas-del-pacifico-cama-matrimonial",
+        "id": "hotel-brisas-del-pacifico-cama-matrimonial",
         "type": "Habitación Matrimonial Confort",
         "beds": "1 Cama Matrimonial (2 plazas)",
         "capacity": 2,
@@ -9414,15 +10167,20 @@ export const MANTA_HOTELS: Hotel[] = [
     "parish": "Manta",
     "city": "Manta - Malecón Escénico",
     "address": "Av. Flavio Reyes y Calle 22",
-    "image": "https://images.unsplash.com/photo-1618773928121-c32242e63f39?w=800&h=500&fit=crop&auto=format",
+    "lat": -0.952675,
+    "lng": -80.733448,
+    "image": "https://images.unsplash.com/photo-1600585154363-67eb9e2e2099?w=800&h=500&fit=crop&auto=format",
     "rating": 4.1,
     "reviews": 225,
     "priceFrom": 45,
     "tags": [
+      "Pet Friendly (Admite Mascotas)",
       "WiFi Alta Velocidad",
-      "Tarifa Neta Hospedaje"
+      "Tarifa Neta Hospedaje",
+      "Pago en el Hotel o en Línea"
     ],
     "amenities": [
+      "Admite mascotas (Pet Friendly)",
       "WiFi gratis",
       "Aire acondicionado",
       "Recepción",
@@ -9431,7 +10189,7 @@ export const MANTA_HOTELS: Hotel[] = [
       "Parqueadero"
     ],
     "description": "Establecimiento oficial de hospedaje adscrito al Catastro Turístico de Manta (Hostal - 3 Estrellas). Ubicado en Manta - Malecón Escénico, ofrece atención cordial, excelente conectividad y tarifas directas garantizadas con confirmación de reserva inmediata.",
-    "distance": "Sector Manta · Manta",
+    "distance": "🏖️ 1.0km de playa · ✈️ 5.9km de aeropuerto · 🚌 5.8km de terminal",
     "gravaServicio10": false,
     "phone": "+593 5 264105",
     "taxId": "2300692122001",

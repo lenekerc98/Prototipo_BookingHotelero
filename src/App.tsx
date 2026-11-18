@@ -1214,7 +1214,8 @@ export default function App() {
   const operations = useGuestReservations();
   useRoomCatalogRevision();
   const lang = useLang();
-  const [theme, setTheme] = usePersistentState<"light" | "dark">("hoteldirekt.theme", "light");
+  // Modo Claro por Defecto para AlojaManta
+  const [theme, setTheme] = usePersistentState<"light" | "dark">("alojamanta.theme.v2", "light");
   const [appMode, setAppMode] = useState<"auth" | "guest" | "admin">("guest");
   const [authDefaultTab, setAuthDefaultTab] = useState<"guest" | "admin">("guest");
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
@@ -1227,6 +1228,11 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
+    if (theme === "dark") {
+      document.documentElement.classList.add("dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+    }
   }, [theme]);
 
   // Auth page (only for admin access or when guest needs to log in)

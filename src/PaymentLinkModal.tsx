@@ -44,7 +44,7 @@ export default function PaymentLinkModal({
   onClose,
   onPaymentCreated,
 }: PaymentLinkModalProps) {
-  useLang();
+  const lang = useLang();
   const [guest, setGuest] = useState(initialGuest || "Carlos Méndez");
   const [amount, setAmount] = useState<number>(initialAmount || 150);
   const [concept, setConcept] = useState(initialConcept || "Estancia y Alojamiento");
@@ -135,25 +135,21 @@ export default function PaymentLinkModal({
         style={{ background: "var(--card)", borderColor: "var(--border)" }}
       >
         {/* Header */}
-        <div
-          className="flex items-center justify-between px-6 py-4 border-b"
-          style={{ borderColor: "var(--border)", background: "rgba(12, 18, 32, 0.6)" }}
-        >
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center text-base">
+            <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center text-base">
               🔗
             </div>
             <div>
-              <h2 className="text-base font-bold" style={{ color: "var(--foreground)" }}>
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 {linkGenerated ? "Link de Pago Generado" : "Crear Link de Pago Seguro"}
               </h2>
-              <p className="text-xs text-amber-500 font-medium">{hotelName}</p>
+              <p className="text-xs text-amber-600 dark:text-amber-400 font-bold">{hotelName}</p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="w-7 h-7 rounded flex items-center justify-center text-sm hover:bg-slate-800 transition-colors"
-            style={{ color: "var(--muted-foreground)" }}
+            className="w-7 h-7 rounded flex items-center justify-center text-sm text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
             ✕
           </button>
@@ -164,7 +160,7 @@ export default function PaymentLinkModal({
           <form onSubmit={handleGenerateLink} className="p-6 space-y-4 text-xs">
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
-                <label className="block font-medium mb-1" style={{ color: "var(--muted-foreground)" }}>
+                <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
                   Huésped / Titular del pago *
                 </label>
                 <input
@@ -173,13 +169,12 @@ export default function PaymentLinkModal({
                   value={guest}
                   onChange={e => setGuest(e.target.value)}
                   placeholder="Ej: Carlos Méndez"
-                  className="w-full rounded-lg border px-3 py-2 text-xs outline-none focus:border-amber-500 transition-colors"
-                  style={{ background: "var(--muted)", borderColor: "var(--border)", color: "var(--foreground)" }}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-amber-500 transition-colors"
                 />
               </div>
 
               <div>
-                <label className="block font-medium mb-1" style={{ color: "var(--muted-foreground)" }}>
+                <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
                   Importe a cobrar (USD) *
                 </label>
                 <div className="relative">
@@ -191,15 +186,14 @@ export default function PaymentLinkModal({
                     required
                     value={amount}
                     onChange={e => setAmount(Number(e.target.value))}
-                    className="w-full rounded-lg border pl-7 pr-3 py-2 text-xs font-mono font-bold outline-none focus:border-amber-500 transition-colors"
-                    style={{ background: "var(--muted)", borderColor: "var(--border)", color: "var(--foreground)" }}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-7 pr-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-slate-100 outline-none focus:border-amber-500 transition-colors"
                   />
                 </div>
               </div>
             </div>
 
             <div>
-              <label className="block font-medium mb-1" style={{ color: "var(--muted-foreground)" }}>
+              <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
                 {tx("Concepto del cobro *")}
               </label>
               <input
@@ -208,14 +202,13 @@ export default function PaymentLinkModal({
                 value={concept}
                 onChange={e => setConcept(e.target.value)}
                 placeholder={tx("Ej: Garantía de reserva estancia 3 noches")}
-                className="w-full rounded-lg border px-3 py-2 text-xs outline-none focus:border-amber-500 transition-colors"
-                style={{ background: "var(--muted)", borderColor: "var(--border)", color: "var(--foreground)" }}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-amber-500 transition-colors"
               />
             </div>
 
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
-                <label className="block font-medium mb-1" style={{ color: "var(--muted-foreground)" }}>
+                <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
                   {tx("Teléfono WhatsApp (+593 para Ecuador)")}
                 </label>
                 <input
@@ -223,13 +216,12 @@ export default function PaymentLinkModal({
                   value={phone}
                   onChange={e => setPhone(e.target.value)}
                   placeholder="+593 98 421 8890"
-                  className="w-full rounded-lg border px-3 py-2 text-xs outline-none focus:border-amber-500 transition-colors"
-                  style={{ background: "var(--muted)", borderColor: "var(--border)", color: "var(--foreground)" }}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-amber-500 transition-colors"
                 />
               </div>
 
               <div>
-                <label className="block font-medium mb-1" style={{ color: "var(--muted-foreground)" }}>
+                <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
                   {tx("Email para recibo y comprobante de pago")}
                 </label>
                 <input
@@ -237,15 +229,14 @@ export default function PaymentLinkModal({
                   value={email}
                   onChange={e => setEmail(e.target.value)}
                   placeholder="cliente@email.com"
-                  className="w-full rounded-lg border px-3 py-2 text-xs outline-none focus:border-amber-500 transition-colors"
-                  style={{ background: "var(--muted)", borderColor: "var(--border)", color: "var(--foreground)" }}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-amber-500 transition-colors"
                 />
               </div>
             </div>
 
             {/* Pasarelas de Pago de Ecuador e Internacionales */}
             <div>
-              <label className="block font-medium mb-1.5" style={{ color: "var(--muted-foreground)" }}>
+              <label className="block font-semibold mb-1.5 text-slate-700 dark:text-slate-300">
                 {tx("Pasarela de Pago Habilitada")}
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -253,23 +244,27 @@ export default function PaymentLinkModal({
                   <div
                     key={g.id}
                     onClick={() => setGateway(g.id)}
-                    className={`p-2.5 rounded-lg border cursor-pointer transition-all flex items-start gap-2.5 ${
+                    className={`p-2.5 rounded-xl border cursor-pointer transition-all flex items-start gap-2.5 ${
                       gateway === g.id
-                        ? "border-amber-500 bg-amber-500/10 shadow-sm"
-                        : "hover:border-slate-700 bg-slate-900/40 border-slate-800"
+                        ? "border-amber-500 bg-amber-50 dark:bg-amber-500/15 ring-2 ring-amber-500/30 shadow-xs"
+                        : "border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 hover:border-slate-400 dark:hover:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800/50"
                     }`}
                   >
-                    <span className="text-base mt-0.5">{g.icon}</span>
+                    <span className="text-lg mt-0.5">{g.icon}</span>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-1">
-                        <span className="font-semibold text-xs truncate" style={{ color: "var(--foreground)" }}>
+                        <span className="font-bold text-xs truncate text-slate-900 dark:text-slate-100">
                           {tx(g.name)}
                         </span>
-                        <span className="mono text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold whitespace-nowrap">
+                        <span className={`mono text-[9px] px-1.5 py-0.5 rounded font-bold whitespace-nowrap ${
+                          gateway === g.id
+                            ? "bg-amber-500 text-slate-950"
+                            : "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                        }`}>
                           {tx(g.tag)}
                         </span>
                       </div>
-                      <p className="text-[10px] text-slate-400 truncate mt-0.5">{tx(g.desc)}</p>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 truncate mt-0.5 font-medium">{tx(g.desc)}</p>
                     </div>
                   </div>
                 ))}
@@ -282,8 +277,7 @@ export default function PaymentLinkModal({
                 <select
                   value={expiryHours}
                   onChange={e => setExpiryHours(Number(e.target.value))}
-                  className="rounded border px-2 py-1 text-xs outline-none"
-                  style={{ background: "var(--muted)", borderColor: "var(--border)", color: "var(--foreground)" }}
+                  className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-900 dark:text-slate-100 outline-none"
                 >
                   <option value={24}>24 Horas</option>
                   <option value={48}>48 Horas</option>
@@ -296,7 +290,7 @@ export default function PaymentLinkModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2 rounded text-xs font-medium text-slate-400 hover:text-white transition-colors"
+                  className="px-4 py-2 rounded text-xs font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors cursor-pointer"
                 >
                   {tx("Cancelar")}
                 </button>
@@ -409,7 +403,7 @@ export default function PaymentLinkModal({
                     onClick={handleSimulatePayment}
                     className="w-full sm:w-auto px-4 py-2 rounded-lg font-semibold text-xs border border-emerald-500/40 bg-emerald-950/60 text-emerald-300 hover:bg-emerald-900 transition-colors whitespace-nowrap cursor-pointer"
                   >
-                    {tx("🧪 Simular Pago Exitoso")}
+                    {tx("💳 Confirmar Pago (Pasarela de Prueba)")}
                   </button>
                 </div>
 

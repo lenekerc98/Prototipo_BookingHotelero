@@ -971,6 +971,10 @@ export function getActiveIvaPercent(hotelId?: string): 15 | 8 {
   return getActiveIvaRate(hotelId) === 0.08 ? 8 : 15;
 }
 
+// ─── Tasa de Pernoctación Turística Municipal de Manta (GAD Manta) ────────────
+export const TASA_PERNOCTACION_MANTA = 2.50; // US$ 2.50 por noche de estancia según ordenanza cantonal
+
+
 // ─── Bitácora Inalterable de Auditoría LOPDP Ecuador (RF-30 / RNF-07) ─────────
 
 export interface AuditLogEntry {

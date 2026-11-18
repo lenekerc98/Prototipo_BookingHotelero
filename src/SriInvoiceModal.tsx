@@ -68,10 +68,10 @@ export default function SriInvoiceModal({
   invoice,
   hotelId,
   onClose,
-  onMarkPaid: _onMarkPaid,
+  onMarkPaid,
   onRegisterHotelInvoice,
 }: SriInvoiceModalProps) {
-  useLang();
+  const lang = useLang();
   const [viewTab, setViewTab] = useState<"voucher" | "reception">("voucher");
   const [copiedData, setCopiedData] = useState(false);
   const [hotelInvoiceInput, setHotelInvoiceInput] = useState(invoice.hotelInvoiceNumber || "");
@@ -208,16 +208,10 @@ Comprobante Pago: ${voucherCode} (Aut: ${authCode})`;
               {tx("Reserva garantizada con pago confirmado. Presenta este comprobante o su código de reserva a tu llegada.")}
             </p>
           </div>
-          <div className="flex items-center gap-1.5 flex-shrink-0">
-            {savedHotelInvoice ? (
-              <span className="mono text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300">
-                Recibo hotel: #{savedHotelInvoice}
-              </span>
-            ) : (
-              <span className="mono text-[10px] font-bold px-2 py-0.5 rounded bg-amber-200/80 text-amber-900 border border-amber-400">
-                {tx("Recibo: Pendiente de entrega")}
-              </span>
-            )}
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            <span className="mono text-[10px] font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
+              ✓ {tx("Pago Digital Verificado")}
+            </span>
           </div>
         </div>
 
@@ -383,71 +377,6 @@ Comprobante Pago: ${voucherCode} (Aut: ${authCode})`;
           {/* TAB 2: FICHA DE LIQUIDACIÓN Y DATOS DEL HUÉSPED */}
           {viewTab === "reception" && (
             <div className="max-w-2xl mx-auto space-y-4">
-              {/* Hotel Action Box: Register Invoice Number */}
-              <div className="p-4 rounded-xl border bg-white shadow-sm" style={{ borderColor: "#cbd5e1" }}>
-                <div className="flex items-start justify-between gap-3 mb-3">
-                  <div>
-                    <h3 className="font-bold text-slate-900 text-sm">
-                      {tx("Número de recibo o factura del hotel")}
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {tx("Ingresa el número de recibo o comprobante asignado en recepción para este huésped.")}
-                    </p>
-                  </div>
-                  {savedHotelInvoice && (
-                    <span className="mono text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
-                      Registrado
-                    </span>
-                  )}
-                </div>
-
-                {isEditingInvoiceNum ? (
-                  <form onSubmit={handleSaveHotelInvoice} className="flex gap-2 items-center flex-wrap sm:flex-nowrap">
-                    <input
-                      type="text"
-                      required
-                      placeholder="Ej: 001-002-000045812"
-                      value={hotelInvoiceInput}
-                      onChange={(e) => setHotelInvoiceInput(e.target.value)}
-                      className="flex-1 px-3 py-2 rounded-lg border text-xs font-mono outline-none focus:ring-2 focus:ring-amber-500 bg-slate-50 border-slate-300"
-                    />
-                    <button
-                      type="submit"
-                      className="px-4 py-2 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors shadow-sm cursor-pointer whitespace-nowrap"
-                    >
-                      {tx("Guardar")}
-                    </button>
-                    {savedHotelInvoice && (
-                      <button
-                        type="button"
-                        onClick={() => setIsEditingInvoiceNum(false)}
-                        className="px-3 py-2 rounded-lg text-xs text-slate-500 hover:text-slate-800"
-                      >
-                        {tx("Cancelar")}
-                      </button>
-                    )}
-                  </form>
-                ) : (
-                  <div className="flex items-center justify-between p-3 rounded-lg bg-emerald-50 border border-emerald-200">
-                    <div>
-                      <p className="text-xs font-bold text-emerald-900">
-                        {tx("Nº de comprobante del hotel:")}
-                      </p>
-                      <p className="font-mono text-sm font-bold text-emerald-700">
-                        #{savedHotelInvoice}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setIsEditingInvoiceNum(true)}
-                      className="text-xs text-emerald-800 underline font-medium hover:text-emerald-950 cursor-pointer"
-                    >
-                      {tx("Editar número")}
-                    </button>
-                  </div>
-                )}
-              </div>
-
               {/* Data card de estancia y pago */}
               <div className="p-4 rounded-xl border bg-white shadow-sm space-y-3" style={{ borderColor: "#cbd5e1" }}>
                 <div className="flex items-center justify-between">
