@@ -30,7 +30,7 @@ import { RequestDeadline } from "./features/reservations/RequestDeadline";
 import { ReservationDialog } from "./features/reservations/ReservationDialog";
 import { ReservationSummary, ReservationVoucherModal as InvoiceModal } from "./features/reservations/ReservationSummary";
 import { canCancelReservation, getPaymentLabel, getReservationStatus, getReservationStyle } from "./features/reservations/status";
-import type { MyReservation } from "./features/reservations/types";
+import type { MyReservation, VirtualCreditCard } from "./features/reservations/types";
 import { useI18n, useLang, setLang, getLang, txDesc } from "./i18n";
 import mantaHeroImage from "./assets/manta-playa-murcielago.jpg";
 
@@ -135,6 +135,17 @@ const DESTINATIONS = [
   { city: "Manta - Los Esteros", img: "https://images.unsplash.com/photo-1590490360182-c33d57733427?w=400&h=300&fit=crop&auto=format", hotels: 15, type: "Parroquia Urbana" },
   { city: "Manta - San Lorenzo", img: "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=400&h=300&fit=crop&auto=format", hotels: 4, type: "Parroquia Rural · Pacoche" },
   { city: "Manta - Eloy Alfaro", img: "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=400&h=300&fit=crop&auto=format", hotels: 2, type: "Parroquia Urbana" },
+];
+
+const MANTA_PLANES_VIAJE = [
+  { name: "Frente al Mar & Atardeceres", query: "Playa", desc: "Barbasquillo y El Murciélago · Piscina y playa a pasos", count: 42, badge: "Más buscado", icon: "🏖️" },
+  { name: "Cerca del Aeropuerto MEC", query: "Aeropuerto", desc: "A ≤ 5 min del Aeropuerto Eloy Alfaro · Viajes ejecutivos", count: 21, badge: "Conexión", icon: "✈️" },
+  { name: "Cerca del Terminal Terrestre", query: "Terminal", desc: "El Palmar y Tarqui · Viajeros de paso y conectividad", count: 28, badge: "Estratégico", icon: "🚌" },
+  { name: "Centro & Mall del Pacífico", query: "Mall", desc: "Zona bancaria, compras, cines y gastronomía urbana", count: 35, badge: "Comercio", icon: "🛍️" },
+  { name: "Ruta del Marisco & Sabores", query: "Gastronomía", desc: "Flavio Reyes y Tarqui · Mariscos y comida manabita", count: 24, badge: "Sabores", icon: "🦐" },
+  { name: "Kitesurf & Deportes de Viento", query: "Santa Marianita", desc: "Santa Marianita y San Mateo · Olas y viento constante", count: 11, badge: "Aventura", icon: "🪁" },
+  { name: "Alojamientos Económicos (<$25)", query: "Tarqui", desc: "Hostales y posadas accesibles en Tarqui y Centro", count: 18, badge: "Económico", icon: "💰" },
+  { name: "Naturaleza & Bosque de Pacoche", query: "San Lorenzo", desc: "San Lorenzo y Cabo San Mateo · Playas vírgenes y paz", count: 9, badge: "Desconexión", icon: "🌿" },
 ];
 
 const MANTA_PARROQUIAS_OFICIALES = [
@@ -337,7 +348,7 @@ function SearchBar({
   const tx = useI18n();
   const [isPopOpen, setIsPopOpen] = useState(false);
   const [isMapModalOpen, setIsMapModalOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<"parroquias" | "sectores" | "todo">("parroquias");
+  const [activeTab, setActiveTab] = useState<"planes" | "sectores" | "parroquias" | "todo">("planes");
   const popoverRef = useRef<HTMLDivElement>(null);
 
   // Cerrar al hacer clic fuera
@@ -474,26 +485,15 @@ function SearchBar({
             <div className="px-4 py-2 bg-background/70 border-b border-border flex items-center gap-1.5 overflow-x-auto text-[11px] no-scrollbar">
               <button
                 type="button"
-                onClick={() => {
-                  setIsPopOpen(false);
-                  setIsMapModalOpen(true);
-                }}
-                className="py-1 px-3 rounded-full whitespace-nowrap transition-all cursor-pointer font-bold flex items-center gap-1.5 text-[11px] bg-amber-500 text-slate-950 shadow-xs hover:bg-amber-400"
-              >
-                <span>🗺️</span>
-                <span>{tx("Ver Mapa Interactivo")}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("parroquias")}
-                className={`py-1 px-2.5 rounded-full whitespace-nowrap transition-all cursor-pointer font-semibold flex items-center gap-1 text-[11px] ${
-                  activeTab === "parroquias"
-                    ? "bg-slate-900 text-white shadow-xs"
+                onClick={() => setActiveTab("planes")}
+                className={`py-1 px-3 rounded-full whitespace-nowrap transition-all cursor-pointer font-bold flex items-center gap-1 text-[11px] ${
+                  activeTab === "planes"
+                    ? "bg-amber-500 text-slate-950 shadow-xs"
                     : "bg-card text-muted-foreground border border-border hover:bg-muted"
                 }`}
               >
-                <span>🏛️</span>
-                <span>{tx("7 Parroquias Oficiales")}</span>
+                <span>✨</span>
+                <span>{tx("Propósito de Viaje")}</span>
               </button>
               <button
                 type="button"
@@ -505,24 +505,66 @@ function SearchBar({
                 }`}
               >
                 <span>🏖️</span>
-                <span>{tx("Playas & Sectores")}</span>
+                <span>{tx("Playas & Zonas")}</span>
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab("todo")}
+                onClick={() => setActiveTab("parroquias")}
                 className={`py-1 px-2.5 rounded-full whitespace-nowrap transition-all cursor-pointer font-semibold flex items-center gap-1 text-[11px] ${
-                  activeTab === "todo"
+                  activeTab === "parroquias"
                     ? "bg-slate-900 text-white shadow-xs"
                     : "bg-card text-muted-foreground border border-border hover:bg-muted"
                 }`}
               >
-                <span>⭐</span>
-                <span>{tx("Todo Manta")}</span>
+                <span>🏛️</span>
+                <span>{tx("7 Parroquias")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPopOpen(false);
+                  setIsMapModalOpen(true);
+                }}
+                className="py-1 px-3 rounded-full whitespace-nowrap transition-all cursor-pointer font-bold flex items-center gap-1 text-[11px] bg-slate-900 hover:bg-slate-800 text-amber-400 shadow-xs ml-auto"
+              >
+                <span>🗺️</span>
+                <span>{tx("Ver Mapa")}</span>
               </button>
             </div>
 
             {/* Contenido según pestaña */}
             <div className="max-h-80 overflow-y-auto p-3 text-xs">
+              {/* Pestaña 1: Propósito de Viaje (Humanizado sin nombres de barrios) */}
+              {activeTab === "planes" && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {MANTA_PLANES_VIAJE.map(pv => (
+                    <button
+                      key={pv.name}
+                      type="button"
+                      onClick={() => handleSelectDestination(pv.query)}
+                      className="p-2.5 rounded-xl border border-slate-150 hover:border-amber-400 bg-card hover:bg-amber-50/50 text-left transition-all cursor-pointer group flex flex-col justify-between hover:shadow-sm"
+                    >
+                      <div className="flex items-start justify-between gap-1 mb-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-base group-hover:scale-110 transition-transform">{pv.icon}</span>
+                          <span className="font-bold text-foreground text-xs group-hover:text-amber-800">
+                            {pv.name}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-semibold text-muted-foreground bg-muted px-1.5 py-0.2 rounded-md">
+                          {pv.count} {tx("hot.")}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-1 text-[10px]">
+                        <span className="text-muted-foreground truncate max-w-[170px]">{pv.desc}</span>
+                        <span className="text-[8px] font-bold px-1.5 py-0.2 rounded uppercase shrink-0 bg-amber-50 text-amber-800 border border-amber-200">
+                          {pv.badge}
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
               {/* Pestaña 1: Parroquias Oficiales en Cuadrícula */}
               {activeTab === "parroquias" && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2192,7 +2234,7 @@ function LoginModal({
 
 // ─── Booking modal (Intermediario Oficial de Reservas & Pagos Web) ─────────────
 
-type BookingStep = "auth" | "details" | "payment" | "invoice";
+type BookingStep = "details" | "payment" | "invoice";
 
 function BookingModal({
   hotel,
@@ -2244,18 +2286,11 @@ function BookingModal({
   const tasaPernoctacion = parseFloat((TASA_PERNOCTACION_MANTA * nights).toFixed(2));
   const total = parseFloat((base + iva + servicio + tasaPernoctacion).toFixed(2));
 
-  const initialStep: BookingStep = user ? "details" : "auth";
-  const [step, setStep] = useState<BookingStep>(initialStep);
+  // 2 Pasos directos sin cuellos de botella: 1. Datos y Tarifa -> 2. Pago Seguro -> Voucher
+  const [step, setStep] = useState<BookingStep>("details");
   const [processing, setProcessing] = useState(false);
   const [requestError, setRequestError] = useState("");
   const [submittedReservation, setSubmittedReservation] = useState<MyReservation | null>(null);
-
-  // Auth sub-state
-  const [authMode, setAuthMode] = useState<"login" | "register">("login");
-  const [authName, setAuthName] = useState("");
-  const [authEmail, setAuthEmail] = useState("");
-  const [authPass, setAuthPass] = useState("");
-  const [authError, setAuthError] = useState("");
 
   // Guest details
   const [docType, setDocType] = useState<"CEDULA" | "RUC" | "PASAPORTE">("CEDULA");
@@ -2286,23 +2321,13 @@ function BookingModal({
   const [verifyCode] = useState(() => Math.random().toString(36).slice(2, 6).toUpperCase());
   const last4 = cardNum.replace(/\s/g, "").slice(-4) || "8890";
 
-  const STEPS: { k: BookingStep; l: string }[] = user
-    ? [{ k: "details", l: tx("1. Datos y Tarifa") }, { k: "payment", l: tx("2. Pago Seguro") }, { k: "invoice", l: tx("3. Voucher Oficial") }]
-    : [{ k: "auth", l: tx("1. Acceso / Invitado") }, { k: "details", l: tx("2. Datos y Tarifa") }, { k: "payment", l: tx("3. Pago Seguro") }, { k: "invoice", l: tx("4. Voucher Oficial") }];
+  const STEPS: { k: BookingStep; l: string }[] = [
+    { k: "details", l: tx("1. Datos y Tarifa") },
+    { k: "payment", l: tx("2. Pago Seguro") },
+    { k: "invoice", l: tx("3. Voucher Oficial") },
+  ];
 
   const stepIndex = STEPS.findIndex(s => s.k === step);
-
-  function handleAuth(e: React.FormEvent) {
-    e.preventDefault();
-    if (!authEmail || !authPass) { setAuthError(tx("Completa todos los campos.")); return; }
-    if (authMode === "register" && !authName) { setAuthError(tx("Indica tu nombre.")); return; }
-    const u: GuestUser = { name: authMode === "register" ? authName : authEmail.split("@")[0], email: authEmail };
-    onGuestLogin(u);
-    setForm(f => ({ ...f, name: u.name, email: u.email }));
-    setCardHolder(u.name);
-    setAuthError("");
-    setStep("details");
-  }
 
   function handleProceedToPayment() {
     if (!form.name.trim()) {
@@ -2318,11 +2343,11 @@ function BookingModal({
       return;
     }
     if (docType === "CEDULA" && form.dni.replace(/\D/g, "").length !== 10) {
-      setRequestError(tx("La cédula ecuatoriana debe tener 10 dígitos."));
+      setRequestError(tx("La cédula ecuatoriana debe tener 10 dígitos numéricos."));
       return;
     }
     if (docType === "RUC" && form.dni.replace(/\D/g, "").length !== 13) {
-      setRequestError(tx("El RUC ecuatoriano debe tener 13 dígitos."));
+      setRequestError(tx("El RUC ecuatoriano debe tener 13 dígitos numéricos."));
       return;
     }
     setRequestError("");
@@ -2337,8 +2362,8 @@ function BookingModal({
     setCardCvv("889");
   }
 
-  function handleExecutePayment(e: React.FormEvent) {
-    e.preventDefault();
+  function handleExecutePayment(e?: React.FormEvent) {
+    if (e) e.preventDefault();
     if (processing) return;
     if (payMethod === "card") {
       if (!cardHolder.trim() || !cardNum.trim() || !cardExp.trim() || !cardCvv.trim()) {
@@ -2360,6 +2385,18 @@ function BookingModal({
             : payMethod === "transfer"
             ? "Transferencia Bancaria Directa"
             : "Tarjeta de Crédito / Débito (Pasarela AlojaManta)";
+
+        const vccCardNumber = `5424 ${Math.floor(Math.random() * 8999 + 1000)} ${Math.floor(Math.random() * 8999 + 1000)} ${Math.floor(Math.random() * 8999 + 1000)}`;
+        const virtualCard: VirtualCreditCard = {
+          cardNumber: vccCardNumber,
+          expiry: "12/28",
+          cvv: String(Math.floor(Math.random() * 899 + 100)),
+          cardHolder: `ALOJAMANTA B2B · ${hotel.name.slice(0, 16).toUpperCase()}`,
+          amount: total,
+          currency: "USD",
+          status: "active",
+          activationDate: params.checkIn,
+        };
 
         const newRes: MyReservation = {
           id: resId,
@@ -2390,6 +2427,7 @@ function BookingModal({
           guestCity: form.city,
           guestCountry: form.country,
           guestAddress: form.address,
+          virtualCard,
           payment: {
             amount: total,
             method: "Tarjeta externa",
@@ -2426,27 +2464,27 @@ function BookingModal({
   // ── Shared backdrop
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4"
       style={{ background: "rgba(0,0,0,0.7)", backdropFilter: "blur(6px)" }}
       onClick={e => e.target === e.currentTarget && onClose()}
     >
       <div
-        className="w-full max-w-lg rounded-2xl overflow-hidden shadow-2xl flex flex-col animate-in fade-in zoom-in-95 duration-150"
-        style={{ background: "var(--card)", maxHeight: "94vh" }}
+        className="w-full max-w-lg rounded-2xl overflow-hidden shadow-2xl flex flex-col animate-in fade-in zoom-in-95 duration-150 border border-border bg-card"
+        style={{ maxHeight: "94vh" }}
       >
-        {/* Step bar */}
-        <div className="flex flex-shrink-0" style={{ borderBottom: "1px solid var(--border)" }}>
+        {/* Step indicator bar */}
+        <div className="flex flex-shrink-0 border-b border-border bg-background/50">
           {STEPS.map((s, i) => {
             const done = i < stepIndex;
             const active = s.k === step;
             return (
               <div
                 key={s.k}
-                className="flex-1 text-center py-2.5 text-[10px] font-bold uppercase tracking-wide transition-all"
+                className="flex-1 text-center py-2 text-[10px] sm:text-xs font-bold uppercase tracking-wide transition-all"
                 style={{
-                  background: active ? "#fef3c7" : "var(--background)",
-                  color: active ? "#92400e" : done ? "#059669" : "var(--muted-foreground)",
-                  borderBottom: active ? "2px solid #f59e0b" : "2px solid transparent",
+                  background: active ? "rgba(245, 158, 11, 0.15)" : "transparent",
+                  color: active ? "#b45309" : done ? "#059669" : "var(--muted-foreground)",
+                  borderBottom: active ? "2.5px solid #f59e0b" : "2.5px solid transparent",
                 }}
               >
                 {done ? "✓ " : ""}
@@ -2456,236 +2494,141 @@ function BookingModal({
           })}
         </div>
 
-        {/* Room strip (visible on auth, details and payment) */}
+        {/* Room Header Strip (Compacto y siempre visible) */}
         {step !== "invoice" && (
-          <div
-            className="flex items-center gap-3 px-4 py-3 flex-shrink-0 bg-background/80 border-b border-border"
-          >
-            <img src={room.image} alt={tx(room.type)} className="w-14 h-10 rounded-lg object-cover flex-shrink-0 shadow-xs" />
+          <div className="flex items-center gap-3 px-4 py-2.5 bg-background/80 border-b border-border shrink-0">
+            <img src={room.image} alt={tx(room.type)} className="w-12 h-9 rounded-lg object-cover flex-shrink-0 shadow-xs" />
             <div className="flex-1 min-w-0">
-              <p className="font-bold text-foreground text-sm truncate">{hotel.name}</p>
-              <p className="text-xs text-muted-foreground truncate">
-                {tx(room.type)} · {nights}n · {fmtDateShort(params.checkIn)} → {fmtDateShort(params.checkOut)}
+              <p className="font-bold text-foreground text-xs sm:text-sm truncate">{hotel.name}</p>
+              <p className="text-[11px] text-muted-foreground truncate">
+                {tx(room.type)} · {nights} {nights > 1 ? tx("noches") : tx("noche")} ({fmtDateShort(params.checkIn)} → {fmtDateShort(params.checkOut)})
               </p>
             </div>
             <div className="text-right flex-shrink-0">
-              <p className="font-bold text-sm text-amber-500">{fmt(total)}</p>
-              <p className="text-[10px] text-muted-foreground">{tx("Total con tasas")}</p>
+              <p className="font-mono font-black text-xs sm:text-sm text-amber-500">{fmt(total)}</p>
+              <p className="text-[9px] text-muted-foreground">{tx("Tasas e IVA incl.")}</p>
             </div>
             <button
               onClick={onClose}
-              className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 text-xs bg-muted hover:bg-slate-200 text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+              className="w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 text-xs bg-muted hover:bg-slate-200 text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
             >
               ✕
             </button>
           </div>
         )}
 
-        {/* Scrollable body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-          {/* ── STEP: AUTH ── */}
-          {step === "auth" && (
-            <div className="space-y-4">
-              <div className="text-center pb-1">
-                <h3 className="font-bold text-foreground text-base" style={{ fontFamily: "DM Serif Display, serif" }}>
-                  {authMode === "login" ? tx("Inicia sesión o reserva como invitado") : tx("Crea tu cuenta gratis")}
-                </h3>
-                <p className="text-xs text-muted-foreground mt-1">
-                  {tx("Accede con tu cuenta o reserva directamente sin necesidad de registrarte")}
-                </p>
-              </div>
+        {/* Scrollable Form Body */}
+        <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
+          {/* ── STEP 1: DETAILS & TARIFA (Sin fricción ni cuellos de botella) ── */}
+          {step === "details" && (
+            <div className="space-y-3.5">
+              {/* Bloque 1: Datos del Huésped */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="font-bold text-foreground text-xs uppercase tracking-wider flex items-center gap-1.5">
+                    <span>👤</span>
+                    <span>{tx("1. Datos del Huésped Titular")}</span>
+                  </h3>
+                  {!user && (
+                    <span className="text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full font-semibold">
+                      ⚡ {tx("Checkout Rápido")}
+                    </span>
+                  )}
+                </div>
 
-              {/* Guest Checkout Directo */}
-              <button
-                type="button"
-                onClick={() => setStep("details")}
-                className="w-full py-3 px-4 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 border border-emerald-600 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 cursor-pointer shadow-sm"
-              >
-                <span>⚡</span>
-                <span>{tx("Continuar como invitado")}</span>
-              </button>
-
-              <div className="relative flex items-center gap-2">
-                <div className="flex-1 h-px bg-border" />
-                <span className="text-[10px] text-muted-foreground uppercase font-semibold">
-                  {tx("o accede con tu cuenta")}
-                </span>
-                <div className="flex-1 h-px bg-border" />
-              </div>
-
-              <div className="flex rounded-xl overflow-hidden border border-border">
-                {[{ k: "login" as const, l: tx("Iniciar sesión") }, { k: "register" as const, l: tx("Registrarme") }].map(m => (
-                  <button
-                    key={m.k}
-                    onClick={() => setAuthMode(m.k)}
-                    className="flex-1 py-2 text-xs font-semibold transition-all cursor-pointer"
-                    style={{
-                      background: authMode === m.k ? "#f59e0b" : "var(--background)",
-                      color: authMode === m.k ? "#0c1220" : "var(--muted-foreground)",
-                    }}
-                  >
-                    {m.l}
-                  </button>
-                ))}
-              </div>
-
-              <form onSubmit={handleAuth} className="space-y-3">
-                {authMode === "register" && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-xs text-muted-foreground mb-1">{tx("Nombre completo")}</label>
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
+                      {tx("Nombre y Apellido *")}
+                    </label>
                     <input
-                      className="w-full px-3 py-2 rounded-lg border text-sm outline-none bg-background text-foreground"
+                      className="w-full px-3 py-2 rounded-xl border text-xs outline-none bg-background text-foreground focus:ring-2 focus:ring-amber-500/20 focus:border-amber-400 transition-all"
                       style={{ borderColor: "var(--border)" }}
-                      value={authName}
-                      onChange={e => setAuthName(e.target.value)}
-                      placeholder="María García"
+                      value={form.name}
+                      onChange={e => setForm({ ...form, name: e.target.value })}
+                      placeholder="Ej: Carlos Mendoza"
+                      required
                     />
                   </div>
-                )}
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">Email</label>
-                  <input
-                    type="email"
-                    className="w-full px-3 py-2 rounded-lg border text-sm outline-none bg-background text-foreground"
-                    style={{ borderColor: "var(--border)" }}
-                    value={authEmail}
-                    onChange={e => setAuthEmail(e.target.value)}
-                    placeholder="maria@email.com"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">{tx("Contraseña")}</label>
-                  <input
-                    type="password"
-                    className="w-full px-3 py-2 rounded-lg border text-sm outline-none bg-background text-foreground"
-                    style={{ borderColor: "var(--border)" }}
-                    value={authPass}
-                    onChange={e => setAuthPass(e.target.value)}
-                    placeholder="••••••••"
-                  />
-                </div>
-                {authError && (
-                  <p className="text-xs px-3 py-2 rounded-lg bg-red-50 text-red-700 border border-red-200">{authError}</p>
-                )}
-                <button
-                  type="submit"
-                  className="w-full py-2.5 rounded-xl font-bold text-sm bg-amber-500 hover:bg-amber-400 text-slate-950 transition-all cursor-pointer shadow-sm"
-                >
-                  {authMode === "login" ? tx("Entrar y continuar →") : tx("Crear cuenta y continuar →")}
-                </button>
-              </form>
-            </div>
-          )}
-
-          {/* ── STEP: DETAILS ── */}
-          {step === "details" && (
-            <div className="space-y-4">
-              <h3 className="font-bold text-foreground text-sm flex items-center gap-1.5">
-                <span>📋</span>
-                <span>{tx("1. Datos del huésped titular")}</span>
-              </h3>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-muted-foreground mb-1">
-                    {tx("Nombre completo del titular *")}
-                  </label>
-                  <input
-                    className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:border-amber-500 bg-background text-foreground"
-                    style={{ borderColor: "var(--border)" }}
-                    value={form.name}
-                    onChange={e => setForm({ ...form, name: e.target.value })}
-                    placeholder={tx("Ej: Carlos Mendoza")}
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-muted-foreground mb-1">
-                    {tx("Email para voucher y confirmación *")}
-                  </label>
-                  <input
-                    type="email"
-                    className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:border-amber-500 bg-background text-foreground"
-                    style={{ borderColor: "var(--border)" }}
-                    value={form.email}
-                    onChange={e => setForm({ ...form, email: e.target.value })}
-                    placeholder="cliente@correo.ec"
-                    required
-                  />
-                </div>
-              </div>
-
-              {/* Documento Ecuatoriano */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-background border border-border">
-                <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1">{tx("Tipo de Documento *")}</label>
-                  <select
-                    value={docType}
-                    onChange={e => {
-                      const t = e.target.value as "CEDULA" | "RUC" | "PASAPORTE";
-                      setDocType(t);
-                      setForm(f => ({ ...f, dni: "" }));
-                    }}
-                    className="w-full px-3 py-2 rounded-lg border text-xs font-semibold outline-none bg-card text-foreground cursor-pointer"
-                    style={{ borderColor: "var(--border)" }}
-                  >
-                    <option value="CEDULA">{tx("Cédula de Identidad (10 dígitos)")}</option>
-                    <option value="RUC">{tx("RUC (13 dígitos / Empresa)")}</option>
-                    <option value="PASAPORTE">{tx("Pasaporte Internacional")}</option>
-                  </select>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
+                      {tx("Email para Voucher *")}
+                    </label>
+                    <input
+                      type="email"
+                      className="w-full px-3 py-2 rounded-xl border text-xs outline-none bg-background text-foreground focus:ring-2 focus:ring-amber-500/20 focus:border-amber-400 transition-all"
+                      style={{ borderColor: "var(--border)" }}
+                      value={form.email}
+                      onChange={e => setForm({ ...form, email: e.target.value })}
+                      placeholder="correo@ejemplo.ec"
+                      required
+                    />
+                  </div>
                 </div>
 
-                <div className={docType === "RUC" ? "sm:col-span-1" : "sm:col-span-2"}>
-                  <label className="block text-xs font-semibold text-foreground mb-1">
-                    {docType === "CEDULA" && tx("Cédula de Identidad (10 dígitos) *")}
-                    {docType === "RUC" && tx("Número de RUC (13 dígitos) *")}
-                    {docType === "PASAPORTE" && tx("Número de Pasaporte (Alfanumérico) *")}
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={docType === "CEDULA" ? 10 : docType === "RUC" ? 13 : 20}
-                    value={form.dni}
-                    onChange={e => {
-                      let val = e.target.value;
-                      if (docType === "CEDULA" || docType === "RUC") {
-                        val = val.replace(/\D/g, "");
-                      } else {
-                        val = val.toUpperCase().replace(/[^A-Z0-9]/g, "");
-                      }
-                      setForm({ ...form, dni: val });
-                    }}
-                    placeholder={docType === "CEDULA" ? "1314589201" : docType === "RUC" ? "1391789456001" : "A14892015"}
-                    className="w-full px-3 py-2 rounded-lg border text-sm outline-none font-mono bg-card text-foreground"
-                    style={{ borderColor: "var(--border)" }}
-                    required
-                  />
-                </div>
-
-                {docType === "RUC" && (
-                  <div className="col-span-1 sm:col-span-3">
-                    <label className="block text-xs font-semibold text-foreground mb-1">
-                      {tx("Razón Social o Nombre de Empresa *")}
+                {/* Documento Ecuatoriano */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">{tx("Documento *")}</label>
+                    <select
+                      value={docType}
+                      onChange={e => {
+                        const t = e.target.value as "CEDULA" | "RUC" | "PASAPORTE";
+                        setDocType(t);
+                        setForm(f => ({ ...f, dni: "" }));
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl border text-xs font-semibold outline-none bg-background text-foreground cursor-pointer"
+                      style={{ borderColor: "var(--border)" }}
+                    >
+                      <option value="CEDULA">{tx("Cédula (10 dig.)")}</option>
+                      <option value="RUC">{tx("RUC (13 dig.)")}</option>
+                      <option value="PASAPORTE">{tx("Pasaporte")}</option>
+                    </select>
+                  </div>
+                  <div className={docType === "RUC" ? "sm:col-span-1" : "sm:col-span-2"}>
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
+                      {docType === "CEDULA" && tx("Número de Cédula *")}
+                      {docType === "RUC" && tx("Número de RUC *")}
+                      {docType === "PASAPORTE" && tx("N° Pasaporte *")}
                     </label>
                     <input
                       type="text"
-                      value={form.razonSocial}
-                      onChange={e => setForm({ ...form, razonSocial: e.target.value })}
-                      placeholder="Ej: IMPORTADORA DEL PACIFICO S.A.S."
-                      className="w-full px-3 py-2 rounded-lg border text-sm outline-none bg-card text-foreground"
+                      maxLength={docType === "CEDULA" ? 10 : docType === "RUC" ? 13 : 20}
+                      value={form.dni}
+                      onChange={e => {
+                        let val = e.target.value;
+                        if (docType === "CEDULA" || docType === "RUC") val = val.replace(/\D/g, "");
+                        else val = val.toUpperCase().replace(/[^A-Z0-9]/g, "");
+                        setForm({ ...form, dni: val });
+                      }}
+                      placeholder={docType === "CEDULA" ? "1314589201" : docType === "RUC" ? "1391789456001" : "A14892015"}
+                      className="w-full px-3 py-2 rounded-xl border text-xs font-mono outline-none bg-background text-foreground"
                       style={{ borderColor: "var(--border)" }}
                       required
                     />
                   </div>
-                )}
-              </div>
+                  {docType === "RUC" && (
+                    <div className="sm:col-span-1">
+                      <label className="block text-[11px] font-semibold text-muted-foreground mb-1">{tx("Razón Social *")}</label>
+                      <input
+                        type="text"
+                        value={form.razonSocial}
+                        onChange={e => setForm({ ...form, razonSocial: e.target.value })}
+                        placeholder="Empresa S.A."
+                        className="w-full px-2.5 py-2 rounded-xl border text-xs outline-none bg-background text-foreground"
+                        style={{ borderColor: "var(--border)" }}
+                        required
+                      />
+                    </div>
+                  )}
+                </div>
 
-              {/* Teléfono, Ciudad y Dirección */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-muted-foreground mb-1">{tx("Teléfono / WhatsApp *")}</label>
+                {/* Teléfono WhatsApp */}
+                <div className="mt-2">
+                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">{tx("Teléfono / WhatsApp *")}</label>
                   <input
                     type="tel"
-                    className="w-full px-3 py-2 rounded-lg border text-sm outline-none font-mono bg-background text-foreground"
+                    className="w-full px-3 py-2 rounded-xl border text-xs outline-none font-mono bg-background text-foreground"
                     style={{ borderColor: "var(--border)" }}
                     value={form.phone}
                     onChange={e => setForm({ ...form, phone: e.target.value })}
@@ -2693,524 +2636,327 @@ function BookingModal({
                     required
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-muted-foreground mb-1">{tx("País")}</label>
-                  <input
-                    type="text"
-                    className="w-full px-3 py-2 rounded-lg border text-sm outline-none bg-background text-foreground"
-                    style={{ borderColor: "var(--border)" }}
-                    value={form.country}
-                    onChange={e => setForm({ ...form, country: e.target.value })}
-                    placeholder="Ecuador"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-muted-foreground mb-1">{tx("Ciudad")}</label>
-                  <input
-                    type="text"
-                    className="w-full px-3 py-2 rounded-lg border text-sm outline-none bg-background text-foreground"
-                    style={{ borderColor: "var(--border)" }}
-                    value={form.city}
-                    onChange={e => setForm({ ...form, city: e.target.value })}
-                    placeholder="Manta, Guayaquil, Quito..."
-                  />
-                </div>
               </div>
 
-              {/* Selección de Plan de Tarifa */}
-              <div className="rounded-xl border p-3.5 bg-background/70 space-y-2" style={{ borderColor: "var(--border)" }}>
-                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-                  <span>{tx("2. Plan de tarifa")}</span>
-                  <span className="text-[10px] font-mono text-amber-600 font-bold">{fmt(effectiveNightlyRate)} / noche</span>
+              {/* Bloque 2: Plan de Tarifa (Compacto) */}
+              <div className="rounded-xl border p-3 bg-background/60 space-y-2" style={{ borderColor: "var(--border)" }}>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+                  <span>{tx("2. Plan de Tarifa")}</span>
+                  <span className="font-mono text-amber-600 font-bold">{fmt(effectiveNightlyRate)} / noche</span>
                 </p>
-                <div className="grid grid-cols-1 gap-2 text-xs">
-                  <label className={`flex items-center justify-between p-2.5 rounded-lg border cursor-pointer transition-all ${ratePlan === "flexible" ? "bg-amber-50 border-amber-400 text-foreground font-semibold" : "bg-card border-border text-muted-foreground"}`}>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  <label className={`flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition-all ${ratePlan === "flexible" ? "bg-amber-500/10 border-amber-500 font-semibold" : "bg-card border-border text-muted-foreground"}`}>
                     <div className="flex items-center gap-2">
                       <input type="radio" name="ratePlan" checked={ratePlan === "flexible"} onChange={() => setRatePlan("flexible")} className="accent-amber-500" />
                       <div>
-                        <p className="font-bold text-foreground">{tx("Tarifa Estándar Flexible (Reembolsable 48h)")}</p>
-                        <p className="text-[10px] text-muted-foreground">{tx("Cancelación gratuita hasta 48h antes del check-in")}</p>
+                        <p className="font-bold text-foreground text-xs">{tx("Tarifa Flexible")}</p>
+                        <p className="text-[10px] text-muted-foreground">{tx("Cancelación gratuita hasta 48h")}</p>
                       </div>
                     </div>
-                    <span className="font-mono font-bold text-foreground">{fmt(room.pricePerNight)}/n</span>
+                    <span className="font-mono font-bold text-foreground">{fmt(room.pricePerNight)}</span>
                   </label>
 
-                  <label className={`flex items-center justify-between p-2.5 rounded-lg border cursor-pointer transition-all ${ratePlan === "non_refundable" ? "bg-emerald-50 border-emerald-400 text-foreground font-semibold" : "bg-card border-border text-muted-foreground"}`}>
+                  <label className={`flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition-all ${ratePlan === "non_refundable" ? "bg-emerald-500/10 border-emerald-500 font-semibold" : "bg-card border-border text-muted-foreground"}`}>
                     <div className="flex items-center gap-2">
                       <input type="radio" name="ratePlan" checked={ratePlan === "non_refundable"} onChange={() => setRatePlan("non_refundable")} className="accent-emerald-600" />
                       <div>
-                        <p className="font-bold text-emerald-800">{tx("Tarifa Promocional No Reembolsable (-10%)")}</p>
-                        <p className="text-[10px] text-muted-foreground">{tx("10% de descuento inmediato · Pago no reembolsable")}</p>
+                        <p className="font-bold text-emerald-800 dark:text-emerald-300 text-xs">{tx("No Reembolsable (-10%)")}</p>
+                        <p className="text-[10px] text-muted-foreground">{tx("Ahorro inmediato")}</p>
                       </div>
                     </div>
-                    <span className="font-mono font-bold text-emerald-700">{fmt(Math.round(room.pricePerNight * 0.90 * 100) / 100)}/n</span>
+                    <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">{fmt(Math.round(room.pricePerNight * 0.90 * 100) / 100)}</span>
                   </label>
-
-                  {!room.breakfastIncluded && (
-                    <label className={`flex items-center justify-between p-2.5 rounded-lg border cursor-pointer transition-all ${ratePlan === "breakfast_plus" ? "bg-amber-50 border-amber-400 text-foreground font-semibold" : "bg-card border-border text-muted-foreground"}`}>
-                      <div className="flex items-center gap-2">
-                        <input type="radio" name="ratePlan" checked={ratePlan === "breakfast_plus"} onChange={() => setRatePlan("breakfast_plus")} className="accent-amber-500" />
-                        <div>
-                          <p className="font-bold text-foreground">{tx("Plan con Desayuno Incluido (+$8/noche)")}</p>
-                          <p className="text-[10px] text-muted-foreground">{tx("Incluye desayuno completo buffet o manabita")}</p>
-                        </div>
-                      </div>
-                      <span className="font-mono font-bold text-foreground">{fmt(room.pricePerNight + 8)}/n</span>
-                    </label>
-                  )}
                 </div>
               </div>
 
-              {/* Extras y Servicios Adicionales */}
-              <div className="rounded-xl border p-3.5 bg-background/70 space-y-2" style={{ borderColor: "var(--border)" }}>
-                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-                  <span>{tx("3. Servicios adicionales")}</span>
-                  {extrasTotal > 0 && <span className="text-[10px] font-mono font-bold text-emerald-700">+{fmt(extrasTotal)}</span>}
+              {/* Bloque 3: Servicios Adicionales (Píldoras de 1 clic) */}
+              <div className="rounded-xl border p-3 bg-background/60 space-y-2" style={{ borderColor: "var(--border)" }}>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+                  <span>{tx("3. Servicios Adicionales")}</span>
+                  {extrasTotal > 0 && <span className="font-mono font-bold text-emerald-600 text-xs">+{fmt(extrasTotal)}</span>}
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <div className="grid grid-cols-2 gap-2 text-xs">
                   {[
-                    { k: "airport" as const, label: tx("Traslado Aeropuerto Manta (MEC)"), price: "+$15.00" },
-                    { k: "extrabed" as const, label: tx("Cama supletoria adicional"), price: "+$20.00" },
-                    { k: "crib" as const, label: tx("Cuna para bebé sujeta a cupo"), price: tx("Cortesía $0") },
-                    { k: "lateout" as const, label: tx("Salida extendida (hasta 16:00h)"), price: "+$15.00" },
+                    { k: "airport" as const, label: tx("Traslado Aeropuerto MEC"), price: "+$15" },
+                    { k: "extrabed" as const, label: tx("Cama adicional"), price: "+$20" },
+                    { k: "crib" as const, label: tx("Cuna para bebé"), price: "$0" },
+                    { k: "lateout" as const, label: tx("Late check-out (16h)"), price: "+$15" },
                   ].map(ext => (
-                    <label key={ext.k} className={`flex items-center justify-between p-2 rounded-lg border cursor-pointer ${selectedExtras[ext.k] ? "bg-amber-50 border-amber-400" : "bg-card border-border"}`}>
-                      <span className="flex items-center gap-1.5 text-foreground font-medium">
+                    <label key={ext.k} className={`flex items-center justify-between p-2 rounded-xl border cursor-pointer transition-all ${selectedExtras[ext.k] ? "bg-amber-500/10 border-amber-500 font-semibold text-foreground" : "bg-card border-border text-muted-foreground"}`}>
+                      <span className="flex items-center gap-1.5 truncate text-[11px]">
                         <input
                           type="checkbox"
                           checked={selectedExtras[ext.k]}
                           onChange={e => setSelectedExtras(s => ({ ...s, [ext.k]: e.target.checked }))}
                           className="accent-amber-500 rounded"
                         />
-                        {ext.label}
+                        <span className="truncate">{ext.label}</span>
                       </span>
-                      <span className="font-mono text-[11px] font-bold text-muted-foreground">{ext.price}</span>
+                      <span className="font-mono text-[10px] font-bold shrink-0">{ext.price}</span>
                     </label>
                   ))}
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs text-muted-foreground mb-1">{tx("Observaciones o requerimientos especiales")}</label>
-                <textarea
-                  className="w-full px-3 py-2 rounded-lg border text-sm outline-none resize-none bg-background text-foreground"
-                  style={{ borderColor: "var(--border)" }}
-                  rows={2}
-                  value={form.notes}
-                  onChange={e => setForm({ ...form, notes: e.target.value })}
-                  placeholder="Ej: Llegada en vuelo de la tarde, cama king alta..."
-                />
-              </div>
-
-              {/* Desglose de Precios Booking */}
+              {/* Desglose de Precios (Compacto por defecto para evitar scrolls infinitos) */}
               <PriceBreakdownBox
                 basePrice={base / nights}
                 nights={nights}
                 hasService10={hasService}
                 hotelName={hotel.name}
-                defaultExpanded={true}
+                defaultExpanded={false}
                 showToggle={true}
               />
 
               {requestError && (
-                <p className="text-xs px-3 py-2 rounded-lg bg-red-50 text-red-700 border border-red-200">{requestError}</p>
+                <p className="text-xs px-3 py-2 rounded-xl bg-red-50 text-red-700 border border-red-200">{requestError}</p>
               )}
-
-              <div className="flex gap-2 pt-2">
-                {!user && (
-                  <button
-                    onClick={() => setStep("auth")}
-                    className="px-4 py-3 rounded-xl text-sm font-medium border border-border text-muted-foreground hover:bg-muted cursor-pointer transition-colors"
-                  >
-                    {tx("← Atrás")}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handleProceedToPayment}
-                  className="flex-1 py-3 rounded-xl font-bold text-sm bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 transition-all shadow-md cursor-pointer flex items-center justify-center gap-1.5"
-                >
-                  <span>{tx("Continuar al Pago Seguro →")}</span>
-                </button>
-              </div>
             </div>
           )}
 
-          {/* ── STEP: PAYMENT (Intermediario Oficial de Cobros) ── */}
+          {/* ── STEP 2: PAYMENT (Pasarela Intermediaria Ágil) ── */}
           {step === "payment" && (
-            <form onSubmit={handleExecutePayment} className="space-y-4">
-              <div className="text-center pb-1">
-                <h3 className="font-bold text-foreground text-base" style={{ fontFamily: "DM Serif Display, serif" }}>
-                  {tx("Pago Seguro con Pasarela Intermediaria")}
-                </h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  {tx("AlojaManta procesa tu pago de forma segura y garantiza tu habitación con el hotel")}
+            <form onSubmit={handleExecutePayment} className="space-y-3.5">
+              <div className="rounded-xl border border-amber-300/80 bg-amber-500/10 p-2.5 text-xs text-foreground flex items-center gap-2">
+                <span className="text-base shrink-0">🛡️</span>
+                <p className="text-[11px] text-muted-foreground leading-tight">
+                  <strong className="text-foreground">{tx("Garantía AlojaManta:")}</strong> {tx("Cobro seguro como intermediario oficial. Tu voucher se emitirá inmediatamente al pagar.")}
                 </p>
               </div>
 
-              {/* Banner Intermediario */}
-              <div className="rounded-xl border border-amber-300/80 bg-amber-500/10 p-3 text-xs text-foreground flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-amber-500 text-slate-950 flex items-center justify-center text-lg shrink-0 font-bold">
-                  🛡️
-                </div>
-                <div>
-                  <p className="font-bold text-amber-600 dark:text-amber-400 text-xs">
-                    {tx("Garantía de Reserva Intermediaria")}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground leading-tight">
-                    {tx("Tu pago se custodia de forma segura bajo cifrado SSL y estándares SRI. Recibirás tu confirmación y voucher inmediatamente.")}
-                  </p>
-                </div>
-              </div>
-
               {/* Selector de Método de Pago */}
-              <div>
-                <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
-                  {tx("Elige tu método de pago")}
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {[
-                    { k: "card" as const, icon: "💳", name: tx("Tarjeta"), desc: "Visa/Mastercard" },
-                    { k: "payphone" as const, icon: "📱", name: "PayPhone", desc: tx("App / Tarjetas") },
-                    { k: "deuna" as const, icon: "📲", name: "DeUna", desc: "Pichincha Móvil" },
-                    { k: "transfer" as const, icon: "🏦", name: tx("Transfer."), desc: tx("Bancaria Directa") },
-                  ].map(pm => (
-                    <button
-                      key={pm.k}
-                      type="button"
-                      onClick={() => setPayMethod(pm.k)}
-                      className={`p-2.5 rounded-xl border text-center transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
-                        payMethod === pm.k
-                          ? "bg-amber-50 dark:bg-amber-500/15 border-amber-500 text-amber-900 dark:text-amber-300 shadow-sm font-bold ring-2 ring-amber-500/30"
-                          : "bg-card border-border text-muted-foreground hover:bg-muted"
-                      }`}
-                    >
-                      <span className="text-lg">{pm.icon}</span>
-                      <span className="text-xs font-bold leading-tight">{pm.name}</span>
-                      <span className="text-[9px] text-muted-foreground">{pm.desc}</span>
-                    </button>
-                  ))}
-                </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {[
+                  { k: "card" as const, icon: "💳", name: tx("Tarjeta"), desc: "Visa/Mastercard" },
+                  { k: "payphone" as const, icon: "📱", name: "PayPhone", desc: tx("Nacional") },
+                  { k: "deuna" as const, icon: "📲", name: "DeUna", desc: "Pichincha" },
+                  { k: "transfer" as const, icon: "🏦", name: tx("Transfer."), desc: tx("Directa") },
+                ].map(pm => (
+                  <button
+                    key={pm.k}
+                    type="button"
+                    onClick={() => setPayMethod(pm.k)}
+                    className={`p-2 rounded-xl border text-center transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
+                      payMethod === pm.k
+                        ? "bg-amber-500/15 border-amber-500 text-amber-900 dark:text-amber-300 shadow-sm font-bold ring-2 ring-amber-500/25"
+                        : "bg-card border-border text-muted-foreground hover:bg-muted"
+                    }`}
+                  >
+                    <span className="text-base">{pm.icon}</span>
+                    <span className="text-xs font-bold leading-tight">{pm.name}</span>
+                    <span className="text-[9px] text-muted-foreground">{pm.desc}</span>
+                  </button>
+                ))}
               </div>
 
               {/* Formulario de Tarjeta */}
               {payMethod === "card" && (
-                <div className="space-y-3">
-                  {/* Tarjeta Visual */}
-                  <div
-                    className="relative rounded-2xl p-4 overflow-hidden text-white shadow-lg"
-                    style={{ background: "linear-gradient(135deg, #0f172a 0%, #1e293b 100%)", minHeight: 130 }}
-                  >
-                    <div className="flex items-start justify-between mb-4">
-                      <div className="w-8 h-5 rounded-sm bg-gradient-to-r from-amber-400 to-amber-600 shadow-xs" />
-                      <span className="text-[10px] font-mono font-bold tracking-widest text-slate-300">VISA / MASTERCARD</span>
-                    </div>
-                    <p className="font-mono text-base tracking-widest mb-3">
-                      {cardNum ? cardNum : "•••• •••• •••• ••••"}
-                    </p>
-                    <div className="flex items-end justify-between text-xs">
-                      <div>
-                        <p className="text-[8px] uppercase tracking-wider text-slate-400">{tx("Titular")}</p>
-                        <p className="font-semibold uppercase tracking-wider truncate max-w-[180px]">{cardHolder || form.name || "NOMBRE DEL TITULAR"}</p>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-[8px] uppercase tracking-wider text-slate-400">{tx("Expira")}</p>
-                        <p className="font-mono font-semibold">{cardExp || "MM/AA"}</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Botón Llenar Datos Demo */}
-                  <div className="flex justify-end">
+                <div className="space-y-2.5">
+                  <div className="flex justify-between items-center">
+                    <span className="text-[11px] font-semibold text-muted-foreground">{tx("Datos de la tarjeta")}</span>
                     <button
                       type="button"
                       onClick={handleFillDemoCard}
-                      className="text-[11px] font-semibold text-amber-600 hover:text-amber-700 underline cursor-pointer flex items-center gap-1"
+                      className="text-[11px] font-bold text-amber-600 hover:text-amber-700 underline cursor-pointer flex items-center gap-1"
                     >
                       <span>⚡</span>
-                      <span>{tx("Usar tarjeta de prueba (Demo)")}</span>
+                      <span>{tx("Llenar tarjeta demo")}</span>
                     </button>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-muted-foreground mb-1">{tx("Nombre del titular de la tarjeta *")}</label>
                     <input
-                      className="w-full px-3 py-2 rounded-lg border text-sm outline-none uppercase bg-background text-foreground"
+                      className="w-full px-3 py-2 rounded-xl border text-xs outline-none uppercase bg-background text-foreground"
                       style={{ borderColor: "var(--border)" }}
                       value={cardHolder}
                       onChange={e => setCardHolder(e.target.value.toUpperCase())}
-                      placeholder="CARLOS MENDEZ"
+                      placeholder={tx("TITULAR DE LA TARJETA")}
                       required
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="col-span-2 sm:col-span-1">
-                      <label className="block text-xs font-semibold text-muted-foreground mb-1">{tx("Número de tarjeta *")}</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      className="w-full px-3 py-2 rounded-xl border text-xs outline-none font-mono bg-background text-foreground"
+                      style={{ borderColor: "var(--border)" }}
+                      maxLength={19}
+                      value={cardNum}
+                      onChange={e => {
+                        const v = e.target.value.replace(/\D/g, "").slice(0, 16);
+                        const formatted = v.match(/.{1,4}/g)?.join(" ") || v;
+                        setCardNum(formatted);
+                      }}
+                      placeholder="4242 4242 4242 8890"
+                      required
+                    />
+                    <div className="grid grid-cols-2 gap-2">
                       <input
-                        className="w-full px-3 py-2 rounded-lg border text-sm outline-none font-mono bg-background text-foreground"
+                        className="w-full px-2 py-2 rounded-xl border text-xs outline-none font-mono bg-background text-foreground text-center"
                         style={{ borderColor: "var(--border)" }}
-                        maxLength={19}
-                        value={cardNum}
+                        maxLength={5}
+                        value={cardExp}
                         onChange={e => {
-                          const v = e.target.value.replace(/\D/g, "").slice(0, 16);
-                          const formatted = v.match(/.{1,4}/g)?.join(" ") || v;
-                          setCardNum(formatted);
+                          let v = e.target.value.replace(/\D/g, "");
+                          if (v.length > 2) v = v.slice(0, 2) + "/" + v.slice(2, 4);
+                          setCardExp(v);
                         }}
-                        placeholder="4242 4242 4242 8890"
+                        placeholder="MM/AA"
                         required
                       />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 col-span-2 sm:col-span-1">
-                      <div>
-                        <label className="block text-xs font-semibold text-muted-foreground mb-1">{tx("Expira (MM/AA)")}</label>
-                        <input
-                          className="w-full px-3 py-2 rounded-lg border text-sm outline-none font-mono bg-background text-foreground"
-                          style={{ borderColor: "var(--border)" }}
-                          maxLength={5}
-                          value={cardExp}
-                          onChange={e => {
-                            let v = e.target.value.replace(/\D/g, "");
-                            if (v.length > 2) v = v.slice(0, 2) + "/" + v.slice(2, 4);
-                            setCardExp(v);
-                          }}
-                          placeholder="12/28"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-muted-foreground mb-1">{tx("CVV")}</label>
-                        <input
-                          type="password"
-                          className="w-full px-3 py-2 rounded-lg border text-sm outline-none font-mono bg-background text-foreground"
-                          style={{ borderColor: "var(--border)" }}
-                          maxLength={4}
-                          value={cardCvv}
-                          onChange={e => setCardCvv(e.target.value.replace(/\D/g, ""))}
-                          placeholder="889"
-                          required
-                        />
-                      </div>
+                      <input
+                        type="password"
+                        className="w-full px-2 py-2 rounded-xl border text-xs outline-none font-mono bg-background text-foreground text-center"
+                        style={{ borderColor: "var(--border)" }}
+                        maxLength={4}
+                        value={cardCvv}
+                        onChange={e => setCardCvv(e.target.value.replace(/\D/g, ""))}
+                        placeholder="CVV"
+                        required
+                      />
                     </div>
                   </div>
                 </div>
               )}
 
-              {/* PayPhone */}
               {payMethod === "payphone" && (
-                <div className="p-4 rounded-xl border border-border bg-background space-y-2 text-center">
-                  <div className="w-10 h-10 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center mx-auto text-xl font-bold">
-                    📱
-                  </div>
-                  <p className="font-bold text-xs text-foreground">{tx("Cobro directo con PayPhone Ecuador")}</p>
-                  <p className="text-[11px] text-muted-foreground max-w-xs mx-auto">
-                    {tx("Se enviará una solicitud de cobro instantánea a tu app PayPhone o podrás ingresar cualquier tarjeta de crédito/débito nacional.")}
-                  </p>
+                <div className="p-3 rounded-xl border border-border bg-background space-y-1.5 text-center">
+                  <p className="font-bold text-xs text-foreground">{tx("PayPhone Ecuador")}</p>
+                  <p className="text-[11px] text-muted-foreground">{tx("Ingresa tu número celular registrado en PayPhone:")}</p>
                   <input
                     type="tel"
                     value={payphonePhone}
                     onChange={e => setPayphonePhone(e.target.value)}
-                    placeholder="Número registrado en PayPhone (Ej: 0984218890)"
-                    className="w-full px-3 py-2 rounded-lg border text-xs font-mono bg-card text-foreground text-center"
+                    placeholder="0984218890"
+                    className="w-full max-w-xs mx-auto px-3 py-2 rounded-xl border text-xs font-mono bg-card text-foreground text-center"
                     style={{ borderColor: "var(--border)" }}
                   />
                 </div>
               )}
 
-              {/* DeUna */}
               {payMethod === "deuna" && (
-                <div className="p-4 rounded-xl border border-border bg-background space-y-2 text-center">
-                  <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto text-xl font-bold">
-                    📲
-                  </div>
-                  <p className="font-bold text-xs text-foreground">{tx("Transferencia Directa DeUna / Banco Pichincha")}</p>
-                  <p className="text-[11px] text-muted-foreground max-w-xs mx-auto">
-                    {tx("Al confirmar, se generará el código QR y número de referencia para acreditar tu estancia en segundos sin comisiones bancarias.")}
-                  </p>
+                <div className="p-3 rounded-xl border border-border bg-background text-center space-y-1">
+                  <p className="font-bold text-xs text-foreground">{tx("DeUna / Banco Pichincha")}</p>
+                  <p className="text-[11px] text-muted-foreground">{tx("Se generará el código QR y código de pago instantáneo sin comisión.")}</p>
                 </div>
               )}
 
-              {/* Transferencia Directa */}
               {payMethod === "transfer" && (
-                <div className="p-4 rounded-xl border border-border bg-background space-y-2 text-xs">
-                  <p className="font-bold text-foreground">{tx("Datos de la Cuenta Recaudadora AlojaManta:")}</p>
-                  <div className="p-2.5 rounded-lg bg-muted/60 space-y-1 font-mono text-[11px]">
-                    <p><strong>Banco:</strong> Banco Pichincha (Cta. Corriente)</p>
-                    <p><strong>Titular:</strong> ALOJAMANTA S.A.S. (Intermediario)</p>
-                    <p><strong>RUC:</strong> 1391789456001</p>
-                    <p><strong>Email:</strong> pagos@alojamanta.ec</p>
-                  </div>
-                  <p className="text-[10px] text-muted-foreground">
-                    {tx("Tu cupo queda apartado inmediatamente. Deberás subir tu comprobante antes del check-in.")}
-                  </p>
+                <div className="p-3 rounded-xl border border-border bg-background space-y-1 text-xs">
+                  <p className="font-bold text-foreground">{tx("Cuenta Recaudadora AlojaManta:")}</p>
+                  <p className="text-[11px] font-mono text-muted-foreground">Banco Pichincha · Cta. Cte. 2100489100 · ALOJAMANTA S.A.S.</p>
                 </div>
               )}
 
-              {/* Resumen Total a Pagar */}
-              <div className="p-3.5 rounded-xl border border-border bg-card space-y-1.5 text-xs">
+              {/* Resumen Final de Cobro */}
+              <div className="p-3 rounded-xl border border-border bg-muted/30 space-y-1 text-xs">
                 <div className="flex justify-between text-muted-foreground">
-                  <span>{tx("Subtotal")} ({nights} {nights > 1 ? tx("noches") : tx("noche")}):</span>
+                  <span>Subtotal ({nights}n):</span>
                   <span className="font-mono">US${base.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between text-muted-foreground">
-                  <span>{ivaPct}% IVA:</span>
-                  <span className="font-mono">US${iva.toFixed(2)}</span>
+                  <span>Impuestos y tasas ({ivaPct}% IVA + Tasa GAD):</span>
+                  <span className="font-mono">US${(iva + servicio + tasaPernoctacion).toFixed(2)}</span>
                 </div>
-                {hasService && (
-                  <div className="flex justify-between text-emerald-700 font-medium">
-                    <span>10% Servicio Turístico:</span>
-                    <span className="font-mono">US${servicio.toFixed(2)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between text-muted-foreground">
-                  <span>Tasa Pernoctación Turística (GAD Manta):</span>
-                  <span className="font-mono">US${tasaPernoctacion.toFixed(2)}</span>
-                </div>
-                <div className="flex justify-between pt-1.5 border-t border-border font-bold text-sm text-foreground">
+                <div className="flex justify-between pt-1 border-t border-border font-bold text-sm text-foreground">
                   <span>{tx("Total a Pagar")}:</span>
-                  <span className="font-mono text-base text-amber-500">US${total.toFixed(2)}</span>
+                  <span className="font-mono text-amber-500">US${total.toFixed(2)}</span>
                 </div>
               </div>
 
               {requestError && (
-                <p className="text-xs px-3 py-2 rounded-lg bg-red-50 text-red-700 border border-red-200">{requestError}</p>
+                <p className="text-xs px-3 py-2 rounded-xl bg-red-50 text-red-700 border border-red-200">{requestError}</p>
               )}
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setStep("details")}
-                  className="px-4 py-3 rounded-xl text-sm font-medium border border-border text-muted-foreground hover:bg-muted cursor-pointer transition-colors"
-                >
-                  {tx("← Volver a Datos")}
-                </button>
-                <button
-                  type="submit"
-                  disabled={processing}
-                  className="flex-1 py-3 rounded-xl font-black text-sm bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 transition-all shadow-md cursor-pointer flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50"
-                >
-                  {processing ? (
-                    <>
-                      <span className="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
-                      <span>{tx("Procesando pago seguro...")}</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>🔒</span>
-                      <span>
-                        {tx("Pagar")} US${total.toFixed(2)} {tx("y Confirmar Reserva →")}
-                      </span>
-                    </>
-                  )}
-                </button>
-              </div>
             </form>
           )}
 
-          {/* ── STEP: INVOICE / VOUCHER (Confirmación Oficial) ── */}
+          {/* ── STEP 3: VOUCHER OFICIAL (Liquidación Inmediata) ── */}
           {step === "invoice" && (
-            <div className="space-y-4">
-              <div className="text-center py-3">
-                <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-2xl mx-auto mb-2 shadow-xs">
+            <div className="space-y-3.5">
+              <div className="text-center py-2">
+                <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-xl mx-auto mb-1.5 shadow-xs">
                   ✓
                 </div>
-                <h3 className="font-bold text-foreground text-base" style={{ fontFamily: "DM Serif Display, serif" }}>
-                  {tx("¡Pago aprobado y reserva confirmada!")}
+                <h3 className="font-bold text-foreground text-sm" style={{ fontFamily: "DM Serif Display, serif" }}>
+                  {tx("¡Pago Aprobado y Reserva Confirmada!")}
                 </h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
+                <p className="text-[11px] text-muted-foreground">
                   {tx("Voucher Oficial emitido por AlojaManta · Cupo garantizado")}
                 </p>
               </div>
 
-              {/* Tarjeta de Voucher Digital Oficial */}
-              <div className="rounded-2xl border border-border overflow-hidden shadow-lg bg-card">
-                {/* Cabecera Establecimiento */}
-                <div className="px-4 py-3.5 bg-slate-950 text-white flex items-start justify-between">
+              {/* Voucher Card */}
+              <div className="rounded-2xl border border-border overflow-hidden shadow-md bg-card">
+                <div className="px-4 py-3 bg-slate-950 text-white flex items-start justify-between">
                   <div>
                     <div className="flex items-center gap-1.5">
-                      <p className="font-bold text-sm text-amber-400" style={{ fontFamily: "DM Serif Display, serif" }}>
+                      <p className="font-bold text-xs text-amber-400" style={{ fontFamily: "DM Serif Display, serif" }}>
                         {hotelMeta.nombreComercial || hotel.name}
                       </p>
-                      <span className="text-[9px] bg-emerald-500/20 text-emerald-300 font-mono px-1.5 py-0.5 rounded border border-emerald-500/30">
+                      <span className="text-[8px] bg-emerald-500/20 text-emerald-300 font-mono px-1.5 py-0.2 rounded border border-emerald-500/30">
                         {tx("PAGADO")}
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-300">{hotelMeta.razonSocial}</p>
-                    <p className="text-[10px] text-slate-400 font-mono">
-                      RUC: {hotelMeta.ruc} · {hotelMeta.city}
-                    </p>
+                    <p className="text-[10px] text-slate-300">{hotelMeta.razonSocial}</p>
+                    <p className="text-[9px] text-slate-400 font-mono">RUC: {hotelMeta.ruc} · Manta, Ecuador</p>
                   </div>
                   <div className="text-right font-mono">
-                    <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                      {tx("VOUCHER SRI")}
+                    <span className="text-[8px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                      {tx("VOUCHER")}
                     </span>
-                    <p className="font-bold mt-1 text-slate-200 text-xs">{invoiceId}</p>
-                    <p className="text-[9px] text-slate-400">{issueDate}</p>
+                    <p className="font-bold mt-0.5 text-slate-200 text-[11px]">{invoiceId}</p>
                   </div>
                 </div>
 
-                {/* Banner de Garantía Intermediaria */}
-                <div className="px-4 py-2 bg-amber-50 dark:bg-amber-500/10 border-b border-amber-200/80 text-[11px] text-amber-900 dark:text-amber-200">
-                  <p className="font-bold">{tx("Intermediación Oficial AlojaManta:")}</p>
-                  <p className="text-[10px] text-muted-foreground mt-0.5">
-                    {tx("Tu estancia se encuentra confirmada y liquidada. Presenta este comprobante digital o tu código en recepción.")}
+                {/* Banner Informativo de Facturación SRI del Hotel */}
+                <div className="px-4 py-2 bg-amber-50 dark:bg-amber-500/10 border-b border-amber-200/80 text-[10px] text-amber-950 dark:text-amber-200 leading-tight">
+                  <p className="font-bold flex items-center gap-1">
+                    <span>🧾</span>
+                    <span>{tx("Emisión de Factura Fiscal Directa por el Hotel:")}</span>
+                  </p>
+                  <p className="text-muted-foreground mt-0.5">
+                    {tx("Tu reserva está pagada y garantizada por AlojaManta. La factura autorizada por el SRI te la entregará directamente el hotel a tu llegada con tus datos registrados")} ({docType}: {form.dni}).
                   </p>
                 </div>
 
-                {/* Datos del Huésped & Estancia */}
                 <div className="grid grid-cols-2 gap-px bg-border text-xs">
-                  <div className="p-3 bg-card">
-                    <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">{tx("Huésped titular")}</p>
-                    <p className="font-bold text-foreground text-xs mt-0.5">{form.name || user?.name || "Huésped Titular"}</p>
+                  <div className="p-2.5 bg-card">
+                    <p className="text-[9px] font-bold uppercase text-muted-foreground">{tx("Huésped titular")}</p>
+                    <p className="font-bold text-foreground text-xs mt-0.5 truncate">{form.name || user?.name || "Huésped Titular"}</p>
                     <p className="text-[10px] text-muted-foreground font-mono">{docType}: {form.dni}</p>
-                    <p className="text-[10px] text-muted-foreground">{form.email}</p>
                   </div>
-                  <div className="p-3 bg-card">
-                    <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">{tx("Estancia y Cupo")}</p>
-                    <p className="font-bold text-foreground text-xs mt-0.5">{tx(room.type)}</p>
-                    <p className="text-[10px] text-muted-foreground">
-                      {fmtDateShort(params.checkIn)} → {fmtDateShort(params.checkOut)} ({nights} {nights > 1 ? tx("noches") : tx("noche")})
-                    </p>
-                    <p className="text-[10px] text-muted-foreground">
-                      {params.adults} {params.adults > 1 ? tx("adultos") : tx("adulto")}
-                    </p>
+                  <div className="p-2.5 bg-card">
+                    <p className="text-[9px] font-bold uppercase text-muted-foreground">{tx("Estancia")}</p>
+                    <p className="font-bold text-foreground text-xs mt-0.5 truncate">{tx(room.type)}</p>
+                    <p className="text-[10px] text-muted-foreground font-mono">{fmtDateShort(params.checkIn)} → {fmtDateShort(params.checkOut)} ({nights}n)</p>
                   </div>
                 </div>
 
-                {/* Tabla de Liquidación Fiscal */}
-                <div className="p-3 bg-background border-t border-border space-y-1 text-xs font-mono">
+                <div className="p-2.5 bg-background border-t border-border space-y-0.5 text-xs font-mono">
                   <div className="flex justify-between text-muted-foreground">
-                    <span>{tx("Subtotal Neto")} ({nights}n):</span>
+                    <span>Subtotal ({nights}n):</span>
                     <span>US${base.toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between text-muted-foreground">
-                    <span>{ivaPct}% IVA:</span>
-                    <span>US${iva.toFixed(2)}</span>
+                    <span>{ivaPct}% IVA + 10% Serv.:</span>
+                    <span>US${(iva + servicio).toFixed(2)}</span>
                   </div>
-                  {hasService && (
-                    <div className="flex justify-between text-emerald-700 font-medium">
-                      <span>10% Servicio Turístico:</span>
-                      <span>US${servicio.toFixed(2)}</span>
-                    </div>
-                  )}
                   <div className="flex justify-between text-muted-foreground">
-                    <span>Tasa Pernoctación Turística (GAD Manta):</span>
+                    <span>Tasa Pernoctación (GAD Manta):</span>
                     <span>US${tasaPernoctacion.toFixed(2)}</span>
                   </div>
-                  <div className="flex justify-between pt-1 border-t border-border font-bold text-foreground text-sm">
-                    <span>{tx("TOTAL LIQUIDADO")}:</span>
+                  <div className="flex justify-between pt-1 border-t border-border font-bold text-foreground">
+                    <span>TOTAL PAGADO:</span>
                     <span className="text-amber-500">US${total.toFixed(2)}</span>
                   </div>
                 </div>
 
-                {/* Código de Confirmación y PIN */}
-                <div className="px-4 py-2.5 bg-muted/50 border-t border-border flex items-center justify-between">
+                <div className="px-3 py-2 bg-muted/40 border-t border-border flex items-center justify-between">
                   <div>
-                    <span className="text-[9px] uppercase font-bold text-muted-foreground block">{tx("Código de Reserva")}</span>
-                    <span className="font-mono font-bold text-sm text-foreground tracking-wider">{resId}</span>
+                    <span className="text-[8px] uppercase font-bold text-muted-foreground block">{tx("Código de Reserva")}</span>
+                    <span className="font-mono font-bold text-xs text-foreground">{resId}</span>
                   </div>
                   <div className="text-right">
-                    <span className="text-[9px] uppercase font-bold text-muted-foreground block">{tx("PIN de Seguridad")}</span>
+                    <span className="text-[8px] uppercase font-bold text-muted-foreground block">{tx("PIN de Seguridad")}</span>
                     <span className="font-mono font-bold text-xs text-amber-600 bg-amber-100 px-2 py-0.5 rounded">
                       PIN: {verifyCode}
                     </span>
@@ -3218,30 +2964,93 @@ function BookingModal({
                 </div>
               </div>
 
-              {/* Botones de Acción */}
+              {/* Botón WhatsApp Directo */}
+              <a
+                href={buildWhatsAppUrl(hotel.phone, hotel.name, resId, form.name, params.checkIn, params.checkOut, room.type)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all"
+              >
+                <span>📲</span>
+                <span>{tx("Enviar Voucher y Coordinar Llegada por WhatsApp")}</span>
+              </a>
+
               <div className="flex gap-2 pt-1">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="flex-1 py-2.5 rounded-xl text-xs font-bold border border-border text-foreground hover:bg-muted cursor-pointer transition-colors"
+                  className="flex-1 py-2 rounded-xl text-xs font-bold border border-border text-foreground hover:bg-muted cursor-pointer transition-colors"
                 >
                   {tx("Cerrar")}
                 </button>
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-sm cursor-pointer flex items-center justify-center gap-1.5 transition-all"
+                  className="flex-1 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-sm cursor-pointer flex items-center justify-center gap-1.5 transition-all"
                 >
                   <span>⬇</span>
                   <span>{tx("Descargar Voucher PDF")}</span>
                 </button>
               </div>
-              <p className="text-center text-[11px] text-muted-foreground">
-                {tx("Comprobante enviado a")} <strong>{form.email || user?.email}</strong>
-              </p>
             </div>
           )}
         </div>
+
+        {/* ─── STICKY BOTTOM ACTION BAR (Siempre visible, cero cuello de botella) ─── */}
+        {step !== "invoice" && (
+          <div className="p-3 sm:p-4 bg-background border-t border-border flex items-center justify-between gap-3 shrink-0 shadow-lg">
+            <div>
+              <span className="text-[9px] uppercase font-bold text-muted-foreground block">
+                {tx("Total a pagar")}:
+              </span>
+              <div className="flex items-baseline gap-1">
+                <span className="font-mono font-black text-lg sm:text-xl text-amber-500">
+                  US${total.toFixed(2)}
+                </span>
+                <span className="text-[10px] text-muted-foreground">({nights}n)</span>
+              </div>
+            </div>
+
+            {step === "details" ? (
+              <button
+                type="button"
+                onClick={handleProceedToPayment}
+                className="px-6 py-2.5 rounded-xl font-black text-xs sm:text-sm bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 transition-all shadow-md active:scale-95 cursor-pointer flex items-center gap-1.5"
+              >
+                <span>{tx("Continuar al Pago")}</span>
+                <span>→</span>
+              </button>
+            ) : (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setStep("details")}
+                  className="px-3 py-2 rounded-xl text-xs font-semibold border border-border text-foreground hover:bg-muted cursor-pointer transition-colors"
+                >
+                  {tx("← Volver")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExecutePayment()}
+                  disabled={processing}
+                  className="px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 transition-all shadow-md active:scale-95 cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {processing ? (
+                    <>
+                      <span className="w-3.5 h-3.5 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
+                      <span>{tx("Procesando...")}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>🔒</span>
+                      <span>{tx("Pagar")} US${total.toFixed(2)}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
