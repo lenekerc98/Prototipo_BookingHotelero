@@ -1,7 +1,8 @@
 import { tx, useLang, setLang } from "./i18n";
 import { useState } from "react";
+import { addAuditLog, addErrorLog } from "./hotelData";
 
-export type AdminRole = "superadmin" | "admin" | "manager" | "receptionist";
+export type AdminRole = "superadmin" | "admin" | "manager" | "receptionist" | "auditor";
 
 export interface AdminUser {
   name: string;
@@ -27,16 +28,18 @@ interface Props {
 
 const ADMIN_ACCOUNTS: (AdminUser & { password: string; legacyEmails?: string[] })[] = [
   { name: "Carlos Admin", email: "admin@alojamanta.ec", password: "admin123", role: "superadmin", hotelIds: [], legacyEmails: ["admin@hoteldirekt.com"] },
-  { name: "Ana Administradora", email: "direccion@voyagermanta.ec", password: "hotel123", role: "admin", hotel: "Hotel Voyager Manta", hotelIds: ["hotel-voyager-manta", "mantahost-hotel", "hostal-el-naufrago"], legacyEmails: ["direccion@mantahost.ec", "direccion@laspalmeras.com"] },
+  { name: "Ana Administradora", email: "direccion@voyagermanta.ec", password: "hotel123", role: "admin", hotel: "Hotel Voyager Manta", hotelIds: ["hotel-voyager-manta", "hostal-el-naufrago", "hostal-el-naufrago-2"], legacyEmails: ["direccion@mantahost.ec", "direccion@laspalmeras.com"] },
   { name: "María Revenue", email: "revenue@voyagermanta.ec", password: "hotel123", role: "manager", hotel: "Hotel Voyager Manta", hotelIds: ["hotel-voyager-manta", "mantahost-hotel", "hostal-el-naufrago"], legacyEmails: ["revenue@mantahost.ec", "gerente@laspalmeras.com"] },
   { name: "Juan Recepción", email: "recepcion@voyagermanta.ec", password: "recep123", role: "receptionist", hotel: "Hotel Voyager Manta", hotelIds: ["hotel-voyager-manta", "mantahost-hotel", "hostal-el-naufrago"], legacyEmails: ["recepcion@mantahost.ec", "recepcion@laspalmeras.com"] },
+  { name: "Laura Auditora", email: "auditoria@voyagermanta.ec", password: "hotel123", role: "auditor", hotel: "Hotel Voyager Manta", hotelIds: ["hotel-voyager-manta", "hostal-el-naufrago", "hostal-el-naufrago-2"] },
 ];
 
 const ROLE_LABELS: Record<AdminRole, { label: string; color: string; bg: string; border: string; desc: string }> = {
-  superadmin: { label: "Superadmin Cantonal", color: "#b45309", bg: "rgba(245, 158, 11, 0.12)", border: "rgba(245, 158, 11, 0.35)", desc: "116 hoteles de Manta" },
-  admin: { label: "Administrador de Hotel", color: "#7c3aed", bg: "rgba(124, 58, 237, 0.12)", border: "rgba(124, 58, 237, 0.35)", desc: "Switch 10% y equipo de su hotel" },
-  manager: { label: "Revenue Manager", color: "#2563eb", bg: "rgba(37, 99, 235, 0.12)", border: "rgba(37, 99, 235, 0.35)", desc: "Tarifas, cupos web e IVA 8%" },
-  receptionist: { label: "Operador Reservas / Recepción", color: "#059669", bg: "rgba(5, 150, 105, 0.12)", border: "rgba(5, 150, 105, 0.35)", desc: "Bandeja, validación y cobros" },
+  superadmin: { label: "Superadmin Cantonal", color: "#b45309", bg: "rgba(245, 158, 11, 0.12)", border: "rgba(245, 158, 11, 0.35)", desc: "Todos los hoteles" },
+  admin: { label: "Administrador de Hotel", color: "#7c3aed", bg: "rgba(124, 58, 237, 0.12)", border: "rgba(124, 58, 237, 0.35)", desc: "Su hotel y su equipo" },
+  manager: { label: "Revenue Manager", color: "#2563eb", bg: "rgba(37, 99, 235, 0.12)", border: "rgba(37, 99, 235, 0.35)", desc: "Precios y disponibilidad" },
+  receptionist: { label: "Recepción", color: "#059669", bg: "rgba(5, 150, 105, 0.12)", border: "rgba(5, 150, 105, 0.35)", desc: "Reservas y cobros" },
+  auditor: { label: "Auditor / Contador", color: "#0284c7", bg: "rgba(2, 132, 199, 0.12)", border: "rgba(2, 132, 199, 0.35)", desc: "Revisa pagos e historial" },
 };
 
 export default function AuthPage({
@@ -64,10 +67,30 @@ export default function AuthPage({
 
   function handleGuestSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!guestEmail || !guestPass) { setGuestError("Completa todos los campos."); return; }
+    if (!guestEmail || !guestPass) {
+      setGuestError("Completa todos los campos.");
+      addErrorLog({
+        usuario: guestEmail || "Huésped anónimo",
+        modulo: "AUTH",
+        severidad: "WARN",
+        codigo: "AUTH_MISSING_FIELDS",
+        mensaje: "Intento de ingreso de huésped con campos vacíos",
+      });
+      return;
+    }
     if (guestMode === "register" && !guestName) { setGuestError(tx("Indica tu nombre.")); return; }
     setGuestError("");
-    onGuestLogin({ name: guestName || guestEmail.split("@")[0], email: guestEmail });
+    const displayName = guestName || guestEmail.split("@")[0];
+    addAuditLog({
+      usuario: displayName,
+      rol: "Huésped",
+      modulo: "AUTH",
+      accion: guestMode === "register" ? "REGISTRO_HUESPED" : "LOGIN_EXITOSO",
+      detalle: `${guestMode === "register" ? "Registro" : "Inicio de sesión"} en portal (${guestEmail})`,
+      resultado: "EXITO",
+      emailIntento: guestEmail,
+    });
+    onGuestLogin({ name: displayName, email: guestEmail });
   }
 
   function handleAdminSubmit(e: React.FormEvent) {
@@ -76,8 +99,38 @@ export default function AuthPage({
       a => (a.email.toLowerCase() === adminEmail.toLowerCase() || a.legacyEmails?.includes(adminEmail.toLowerCase())) &&
       a.password === adminPass
     );
-    if (!account) { setAdminError(tx("Credenciales incorrectas. Prueba con admin@alojamanta.ec / admin123 o clic en las cuentas demo")); return; }
+    if (!account) {
+      setAdminError(tx("Credenciales incorrectas. Prueba con admin@alojamanta.ec / admin123 o clic en las cuentas demo"));
+      addAuditLog({
+        usuario: adminEmail || "Desconocido",
+        rol: "Sin autenticar",
+        modulo: "AUTH",
+        accion: "LOGIN_FALLIDO",
+        detalle: `Intento fallido de inicio de sesión para ${adminEmail || "(vacío)"}`,
+        resultado: "DENEGADO",
+        emailIntento: adminEmail,
+      });
+      addErrorLog({
+        usuario: adminEmail || "Desconocido",
+        modulo: "AUTH",
+        severidad: "WARN",
+        codigo: "AUTH_INVALID_CREDENTIALS",
+        mensaje: `Credenciales incorrectas al acceder al panel (${adminEmail || "sin email"})`,
+      });
+      return;
+    }
     setAdminError("");
+    addAuditLog({
+      usuario: account.name,
+      rol: ROLE_LABELS[account.role].label,
+      modulo: "AUTH",
+      accion: "LOGIN_EXITOSO",
+      detalle: `Inicio de sesión correcto en Extranet (${account.email})`,
+      hotelId: account.hotelIds?.[0] ?? "GLOBAL-MANTA",
+      hotelName: account.hotel ?? "Plataforma Cantonal Manta",
+      resultado: "EXITO",
+      emailIntento: account.email,
+    });
     onAdminLogin({ name: account.name, email: account.email, role: account.role, hotel: account.hotel, hotelIds: account.hotelIds });
   }
 
@@ -264,12 +317,12 @@ export default function AuthPage({
                   {tx("Extranet")}
                 </span>
               </div>
-              <p className="text-xs mb-5" style={{ color: "var(--muted-foreground)" }}>{tx("Acceso exclusivo para hoteles y administradores de la plataforma.")}</p>
+              <p className="text-xs mb-5" style={{ color: "var(--muted-foreground)" }}>{tx("Solo para el personal de los hoteles.")}</p>
 
               {/* Role preview cards */}
               <div className="grid grid-cols-2 gap-2 mb-5">
                 {(Object.entries(ROLE_LABELS) as [AdminRole, typeof ROLE_LABELS[AdminRole]][]).map(([key, val]) => (
-                  <div key={key} className="rounded-xl p-2.5 text-center border transition-all" style={{ background: val.bg, borderColor: val.border }}>
+                  <div key={key} className={`rounded-xl p-2.5 text-center border transition-all ${key === "auditor" ? "col-span-2" : ""}`} style={{ background: val.bg, borderColor: val.border }}>
                     <p className="text-[10px] font-bold uppercase tracking-wider leading-tight" style={{ color: val.color }}>{tx(val.label)}</p>
                     <p className="text-[9px] mt-0.5 font-medium opacity-85" style={{ color: val.color }}>{tx(val.desc)}</p>
                   </div>
@@ -309,7 +362,7 @@ export default function AuthPage({
               </form>
 
               <div className="mt-5 pt-4 border-t space-y-2" style={{ borderColor: "var(--border)" }}>
-                <p className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--muted-foreground)" }}>{tx("Cuentas demo disponibles (clic para autocompletar)")}</p>
+                <p className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--muted-foreground)" }}>{tx("Cuentas de prueba (toca una para entrar)")}</p>
                 {ADMIN_ACCOUNTS.map(a => {
                   const role = ROLE_LABELS[a.role];
                   return (

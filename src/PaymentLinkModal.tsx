@@ -298,7 +298,7 @@ export default function PaymentLinkModal({
                   type="submit"
                   className="px-5 py-2 rounded-lg font-bold text-xs bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors shadow-lg shadow-amber-500/20 flex items-center gap-1.5"
                 >
-                  <span>⚡</span> Generar Link de Pago
+                  {tx("Crear enlace de pago")}
                 </button>
               </div>
             </div>

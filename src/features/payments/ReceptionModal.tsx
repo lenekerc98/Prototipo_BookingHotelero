@@ -6,7 +6,7 @@ import { ReservationSummary } from "../reservations/ReservationSummary";
 import { HotelReceiptForm, PaymentForm } from "./ReceptionForms";
 import { hasRecordedFullPayment } from "./receipts";
 import { guestReservationRepository, RESERVATIONS_CHANGED_EVENT } from "../../app/reservations";
-import { addAuditLog } from "../../hotelData";
+import { addAuditLog, addErrorLog } from "../../hotelData";
 
 export function ReceptionModal({ hotelId, reservationId, operator, onClose }: {
   hotelId: string; reservationId: string; operator: string; onClose: () => void;
@@ -45,7 +45,17 @@ export function ReceptionModal({ hotelId, reservationId, operator, onClose }: {
       };
 
       const all = guestReservationRepository.read() || [];
-      guestReservationRepository.persist(all.map(item => item.id === reservation.id ? updatedReservation : item));
+      const saved = guestReservationRepository.save(all.map(item => item.id === reservation.id ? updatedReservation : item));
+      if (!saved) {
+        addErrorLog({
+          usuario: operator,
+          hotelId: reservation.hotelId,
+          modulo: "VCC_B2B",
+          codigo: "STORAGE_WRITE_ERROR",
+          mensaje: `No se pudo guardar el cobro POS de la reserva ${reservation.id}`,
+        });
+        throw new Error("No se pudo guardar el cobro en el navegador.");
+      }
       window.dispatchEvent(new Event(RESERVATIONS_CHANGED_EVENT));
 
       addAuditLog({
@@ -58,7 +68,7 @@ export function ReceptionModal({ hotelId, reservationId, operator, onClose }: {
         hotelName: reservation.hotel,
       });
 
-      setFeedback(tx("¡Cobro de Tarjeta Virtual efectivizado con éxito en POS del hotel! Fondos liquidados."));
+      setFeedback(tx("Listo, el cobro con la tarjeta virtual quedó registrado."));
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : "Error al procesar el cobro.");
     }
@@ -66,13 +76,13 @@ export function ReceptionModal({ hotelId, reservationId, operator, onClose }: {
 
   function handleCopyBilling() {
     if (!reservation) return;
-    const text = `DATOS FACTURA SRI:
-Cliente: ${reservation.guestName}
+    const text = `DATOS DEL HUÉSPED PARA COMPROBANTE DEL HOTEL:
+Cliente / Razón Social: ${reservation.guestRazonSocial || reservation.guestName}
 Documento: ${reservation.guestDocumentType || "CÉDULA / RUC"}: ${reservation.guestDocument || "9999999999999"}
 Email: ${reservation.guestEmail}
 Teléfono: ${reservation.guestPhone || "N/A"}
 Hospedaje: ${reservation.room} (${reservation.checkIn} a ${reservation.checkOut}, ${reservation.nights} noches)
-Total a Facturar: US$ ${reservation.total.toFixed(2)}`;
+Total Pagado: US$ ${reservation.total.toFixed(2)}`;
 
     navigator.clipboard.writeText(text);
     setCopiedBilling(true);
@@ -80,7 +90,7 @@ Total a Facturar: US$ ${reservation.total.toFixed(2)}`;
   }
 
   return (
-    <ReservationDialog title={tx("Gestión y Cobro en Recepción")} onClose={onClose}>
+    <ReservationDialog title={tx("Cobro en recepción")} onClose={onClose}>
       {!reservation ? (
         <p className="p-5 text-muted-foreground">{tx("No se encontró la reserva en este establecimiento.")}</p>
       ) : (
@@ -106,7 +116,7 @@ Total a Facturar: US$ ${reservation.total.toFixed(2)}`;
                 }`}
                 onClick={() => setTab("reception")}
               >
-                💳 {tx("Cobro VCC & Facturación")}
+                {tx("Cobro")}
               </button>
               <button
                 type="button"
@@ -115,7 +125,7 @@ Total a Facturar: US$ ${reservation.total.toFixed(2)}`;
                 }`}
                 onClick={() => setTab("voucher")}
               >
-                📄 {tx("Voucher del Huésped")}
+                {tx("Voucher")}
               </button>
             </div>
           </div>
@@ -143,11 +153,11 @@ Total a Facturar: US$ ${reservation.total.toFixed(2)}`;
                       <div className="flex items-center gap-1.5">
                         <span className="text-base">💳</span>
                         <h4 className="font-bold text-xs uppercase tracking-wider text-amber-400 font-mono">
-                          Tarjeta Virtual AlojaManta (VCC)
+                          {tx("Tarjeta virtual de la reserva")}
                         </h4>
                       </div>
                       <p className="text-[10px] text-slate-400 mt-0.5">
-                        Liquidación exclusiva para cobro del Hotel · Prohibido transferir
+                        {tx("Solo para cobro del hotel · No transferible")}
                       </p>
                     </div>
                     <span
@@ -157,7 +167,7 @@ Total a Facturar: US$ ${reservation.total.toFixed(2)}`;
                           : "bg-amber-500/20 text-amber-300 border-amber-500/40"
                       }`}
                     >
-                      {reservation.virtualCard.status === "charged" ? "✓ Liquidada en POS" : "🟢 Lista para Datáfono"}
+                      {reservation.virtualCard.status === "charged" ? tx("Cobrada en datáfono") : tx("Lista para datáfono")}
                     </span>
                   </div>
 
@@ -180,16 +190,30 @@ Total a Facturar: US$ ${reservation.total.toFixed(2)}`;
                       </p>
                       <button
                         type="button"
-                        onClick={() => setShowFullVcc(!showFullVcc)}
+                        onClick={() => {
+                          const next = !showFullVcc;
+                          setShowFullVcc(next);
+                          if (next) {
+                            addAuditLog({
+                              usuario: operator,
+                              rol: "Recepción",
+                              modulo: "VCC_B2B",
+                              accion: "VCC_DATOS_REVELADOS",
+                              detalle: `Consulta de credenciales VCC de la reserva ${reservation.id}`,
+                              hotelId: reservation.hotelId,
+                              hotelName: reservation.hotel,
+                            });
+                          }
+                        }}
                         className="text-[10px] px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-slate-200 cursor-pointer font-semibold transition-colors"
                       >
-                        {showFullVcc ? "Ocultar" : "👁️ Revelar"}
+                        {showFullVcc ? tx("Ocultar") : tx("Ver datos")}
                       </button>
                     </div>
 
                     <div className="flex items-center justify-between text-xs text-slate-300 pt-1 border-t border-slate-700/60">
                       <div>
-                        <span className="text-[9px] uppercase text-slate-400 block">Vence</span>
+                        <span className="text-[9px] uppercase text-slate-400 block">{tx("Vence")}</span>
                         <span className="font-mono font-bold">{reservation.virtualCard.expiry}</span>
                       </div>
                       <div>
@@ -199,7 +223,7 @@ Total a Facturar: US$ ${reservation.total.toFixed(2)}`;
                         </span>
                       </div>
                       <div className="text-right">
-                        <span className="text-[9px] uppercase text-slate-400 block">Titular</span>
+                        <span className="text-[9px] uppercase text-slate-400 block">{tx("Titular")}</span>
                         <span className="text-[10px] font-mono truncate max-w-[150px] inline-block">
                           {reservation.virtualCard.cardHolder}
                         </span>
@@ -221,7 +245,7 @@ Total a Facturar: US$ ${reservation.total.toFixed(2)}`;
                         type="submit"
                         className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-black text-xs shadow-md cursor-pointer transition-all active:scale-95 shrink-0"
                       >
-                        💳 {tx("Efectivizar Cobro en POS del Hotel")}
+                        {tx("Cobrar en el datáfono")}
                       </button>
                     </form>
                   ) : (
@@ -235,39 +259,63 @@ Total a Facturar: US$ ${reservation.total.toFixed(2)}`;
                 /* Fallback cobro manual */
                 hasRecordedFullPayment(reservation) ? (
                   <div className="rounded-xl border border-emerald-600/40 bg-emerald-600/10 p-4 space-y-1">
-                    <h3 className="font-semibold text-xs text-emerald-800 dark:text-emerald-300">{tx("Pago Registrado")}</h3>
+                    <h3 className="font-semibold text-xs text-emerald-800 dark:text-emerald-300">{tx("Pago registrado")}</h3>
                     <p className="text-xl font-bold font-mono">US${reservation.payment!.amount.toFixed(2)}</p>
                     <p className="text-xs text-muted-foreground">{tx(reservation.payment!.method)} · {reservation.payment!.reference || tx("Sin referencia")}</p>
                   </div>
                 ) : (
-                  <PaymentForm reservation={reservation} operator={operator} onSaved={() => setFeedback(tx("Cobro registrado con éxito."))} />
+                  <PaymentForm reservation={reservation} operator={operator} onSaved={() => setFeedback(tx("Cobro guardado."))} />
                 )
               )}
 
-              {/* ─── 2. DATOS DEL HUÉSPED PARA FACTURACIÓN SRI DEL HOTEL ─── */}
+              {/* ─── DESGLOSE DE RETENCIÓN Y LIQUIDACIÓN AL HOTEL ─── */}
+              {reservation.breakdown && (
+                <div className="rounded-2xl border border-border bg-muted/20 p-3.5 text-xs space-y-1.5">
+                  <div className="flex items-center justify-between font-semibold">
+                    <span>{tx("Lo que recibe el hotel")}</span>
+                    <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                      {reservation.breakdown.inAgreement ? tx("En convenio, sin comisión") : `${tx("Retención")} ${reservation.breakdown.commissionPercent}%`}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>{tx("Total pagado por el huésped")}{reservation.cardLast4 ? ` (${reservation.cardBrand || "Tarjeta"} •••• ${reservation.cardLast4})` : ""}</span>
+                    <span className="font-mono">US${reservation.total.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>{tx("Comisión")}</span>
+                    <span className="font-mono text-amber-600">-US${reservation.breakdown.retentionCommissionAmount.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between font-bold text-foreground border-t border-border pt-1">
+                    <span>{tx("Recibe el hotel")}</span>
+                    <span className="font-mono text-emerald-600 dark:text-emerald-400">US${reservation.breakdown.netHotelAmount.toFixed(2)}</span>
+                  </div>
+                </div>
+              )}
+
+              {/* ─── 2. DATOS DEL HUÉSPED PARA FACTURA / COMPROBANTE DEL HOTEL ─── */}
               <div className="rounded-2xl border border-border bg-card p-4 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <h4 className="font-bold text-xs uppercase tracking-wider text-foreground flex items-center gap-1.5">
                     <span>🧾</span>
-                    <span>{tx("Datos del Huésped para Emisión de Factura SRI")}</span>
+                    <span>{tx("Datos para la factura")}</span>
                   </h4>
                   <button
                     type="button"
                     onClick={handleCopyBilling}
                     className="text-[11px] font-bold text-amber-600 hover:text-amber-700 underline cursor-pointer"
                   >
-                    {copiedBilling ? tx("✓ Copiado al portapapeles") : tx("📋 Copiar para el SRI")}
+                    {copiedBilling ? tx("Copiado") : tx("Copiar datos")}
                   </button>
                 </div>
 
                 <p className="text-[11px] text-muted-foreground leading-tight">
-                  {tx("El hotel debe emitir la factura física o electrónica directa al cliente por el servicio de hospedaje prestado.")}
+                  {tx("La factura la emite el hotel con su propio sistema.")}
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs p-3 rounded-xl bg-muted/40 font-mono">
                   <div>
                     <span className="text-[9px] uppercase text-muted-foreground block">Razón Social / Nombre</span>
-                    <span className="font-bold text-foreground truncate block">{reservation.guestName}</span>
+                    <span className="font-bold text-foreground truncate block">{reservation.guestRazonSocial || reservation.guestName}</span>
                   </div>
                   <div>
                     <span className="text-[9px] uppercase text-muted-foreground block">{reservation.guestDocumentType || "Identificación"}</span>
@@ -295,7 +343,7 @@ Total a Facturar: US$ ${reservation.total.toFixed(2)}`;
               className="rounded-xl border border-border px-4 py-2 text-xs font-semibold hover:bg-muted cursor-pointer transition-colors"
               onClick={() => window.print()}
             >
-              🖨️ {tx("Imprimir / Guardar PDF")}
+              {tx("Imprimir")}
             </button>
           </div>
         </>

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { consumeRoomAvailability, getRoomAvailability, releaseRoomAvailability } from './availability'
-import type { RoomOffer } from './mantaHotels'
+import { consumeRoomAvailability, getRoomAvailability, releaseRoomAvailability } from '../../src/availability'
+import type { RoomOffer } from '../../src/mantaHotels'
 
 const room: RoomOffer = {
   id: 'doble', type: 'Doble', beds: '2', capacity: 2, size: 20,

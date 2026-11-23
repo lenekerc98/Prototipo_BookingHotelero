@@ -1,12 +1,14 @@
-import { getPublicHotels } from "./app/roomCatalog";
+import { getPublicHotels, useRoomCatalogRevision } from "./app/roomCatalog";
 import { useState, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import type { GuestUser } from "./AuthPage";
 import {
   getActiveIvaPercent,
   getIvaDecretoConfig,
-  setIvaDecretoConfig,
   TASA_PERNOCTACION_MANTA,
   addAuditLog,
+  addErrorLog,
+  calculatePlatformSettlement,
   HOTEL_COMMERCIAL_INFO,
 } from "./hotelData";
 import {
@@ -27,6 +29,12 @@ import {
 import { useGuestReservations, useReservationSnapshot } from "./app/useGuestReservations";
 import { useArrivalPolicy } from "./app/arrivalPolicy";
 import { RequestDeadline } from "./features/reservations/RequestDeadline";
+import { GuestMessengerBarAndDock, IconMessenger } from "./features/messaging/MessagingComponents";
+import {
+  openGuestChatForReservation,
+  openGuestSupportChat,
+  ensureReservationThread,
+} from "./features/messaging/messagingStore";
 import { ReservationDialog } from "./features/reservations/ReservationDialog";
 import { ReservationSummary, ReservationVoucherModal as InvoiceModal } from "./features/reservations/ReservationSummary";
 import { canCancelReservation, getPaymentLabel, getReservationStatus, getReservationStyle } from "./features/reservations/status";
@@ -64,108 +72,168 @@ export function buildWhatsAppUrl(
   }
   let msg = "";
   if (resId) {
-    msg = `¡Hola ${hotelName}! Acabo de registrar mi solicitud de reserva #${resId} a través del portal oficial de Manta para el ${checkIn || ""} al ${checkOut || ""} (${roomType || "Habitación"}). Mi nombre es ${guestName || "Huésped"}. Quisiera coordinar los detalles de mi llegada.`;
+    msg = `¡Hola ${hotelName}! Acabo de registrar mi solicitud de reserva #${resId} en AlojaManta para el ${checkIn || ""} al ${checkOut || ""} (${roomType || "Habitación"}). Mi nombre es ${guestName || "Huésped"}. Quisiera coordinar los detalles de mi llegada.`;
   } else {
-    msg = `¡Hola ${hotelName}! Vi su alojamiento en el portal oficial de Manta y quisiera consultar sobre disponibilidad y tarifas para mi estancia.`;
+    msg = `¡Hola ${hotelName}! Vi su alojamiento en AlojaManta y quisiera consultar sobre disponibilidad y tarifas para mi estancia.`;
   }
   return `https://wa.me/${formatted}?text=${encodeURIComponent(msg)}`;
 }
 
+const FALLBACK_HOTEL_IMAGE = "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800&h=500&fit=crop&auto=format";
+
 export function matchSmartDestination(h: Hotel, rawQuery: string): boolean {
   if (!rawQuery || !rawQuery.trim()) return true;
-  const q = rawQuery.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+  const q = rawQuery
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 
-  // Si busca palabras genéricas de Manta
-  const genericWords = ["alojamiento", "alojamientos", "hospedaje", "hospedajes", "hotel", "hoteles", "hostal", "hostales", "manta", "dormir", "reserva", "reservar", "estancia"];
-  const tokens = q.split(/\s+/).filter(Boolean);
+  // Palabras genéricas que abarcan toda la ciudad de Manta
+  const genericWords = [
+    "alojamiento", "alojamientos", "hospedaje", "hospedajes",
+    "hotel", "hoteles", "hostal", "hostales",
+    "manta", "canton", "manabi", "ecuador", "toda", "todo",
+    "dormir", "reserva", "reservar", "estancia",
+  ];
+  const tokens = q.split(" ").filter(Boolean);
   const isOnlyGeneric = tokens.length > 0 && tokens.every(tok => genericWords.includes(tok));
   if (isOnlyGeneric) return true;
 
-  const hText = `${h.name} ${h.city} ${h.address} ${h.parish || ""} ${h.parroquia || ""} ${h.description} ${h.tags?.join(" ") || ""} ${h.amenities?.join(" ") || ""}`
-    .toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const hText = `${h.name} ${h.city} ${h.address} ${h.parish || ""} ${h.parroquia || ""} ${h.sector || ""} ${h.tags?.join(" ") || ""} ${h.amenities?.join(" ") || ""}`
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
 
-  // Hitos estratégicos
-  if (q.includes("aeropuerto") || q.includes("vuelo") || q.includes("mec")) {
+  // Puntos de interés con filtro estricto (devuelven booleano exacto)
+  if (q === "aeropuerto" || q.includes("aeropuerto") || q.includes("vuelo") || q === "mec") {
     const distMec = calculateDistanceKm(h.lat ?? -0.952, h.lng ?? -80.725, -0.9500, -80.6800);
-    if (distMec <= 5.5 || hText.includes("aeropuerto") || hText.includes("esteros")) return true;
+    return distMec <= 3.5 || hText.includes("aeropuerto");
   }
-  if (q.includes("terminal") || q.includes("palmar") || q.includes("bus")) {
+  if (q === "terminal" || q.includes("terminal") || q.includes("palmar") || q === "bus") {
     const distTerm = calculateDistanceKm(h.lat ?? -0.952, h.lng ?? -80.725, -0.9645, -80.6830);
-    if (distTerm <= 5.5 || hText.includes("terminal") || hText.includes("palmar") || hText.includes("tarqui")) return true;
+    return distTerm <= 3.5 || hText.includes("terminal") || hText.includes("palmar");
   }
-  if (q.includes("mall") || q.includes("pacifico") || q.includes("centro comercial")) {
+  if (q === "mall" || q.includes("mall") || q.includes("pacifico") || q.includes("centro comercial")) {
     const distMall = calculateDistanceKm(h.lat ?? -0.952, h.lng ?? -80.725, -0.9485, -80.7290);
-    if (distMall <= 3.0 || hText.includes("mall") || hText.includes("barbasquillo") || hText.includes("murcielago")) return true;
+    return distMall <= 2.2 || hText.includes("mall") || hText.includes("centro comercial");
   }
-  if (q.includes("centro") || q.includes("plaza civica")) {
+  if (q === "centro" || q.includes("plaza civica")) {
     const distCentro = calculateDistanceKm(h.lat ?? -0.952, h.lng ?? -80.725, -0.9500, -80.7220);
-    if (distCentro <= 2.5 || hText.includes("centro")) return true;
+    return distCentro <= 2.2 || hText.includes("centro");
   }
-  if (q.includes("playa") || q.includes("mar") || q.includes("frente al mar")) {
-    if (h.tags?.some(t => t.toLowerCase().includes("mar") || t.toLowerCase().includes("playa")) ||
-        hText.includes("playa") || hText.includes("murcielago") || hText.includes("barbasquillo") || hText.includes("tarqui") || hText.includes("santa marianita")) return true;
+  if (q === "playa" || q === "frente al mar" || q === "cerca de la playa") {
+    const beachAnchors = [
+      [-0.9440, -80.7330], [-0.9555, -80.7525], [-0.9505, -80.7095],
+      [-0.9515, -80.6875], [-0.9615, -80.8090], [-1.0030, -80.8420], [-1.0650, -80.9080],
+    ];
+    const minBeachDist = Math.min(...beachAnchors.map(([lat, lng]) => calculateDistanceKm(h.lat ?? -0.952, h.lng ?? -80.725, lat, lng)));
+    return minBeachDist <= 1.2 || (h.tags?.some(t => t.toLowerCase().includes("mar") || t.toLowerCase().includes("playa")) ?? false);
   }
   if (q.includes("kitesurf") || q.includes("kite") || q.includes("santa marianita")) {
-    if (hText.includes("santa marianita") || hText.includes("kitesurf")) return true;
+    return hText.includes("santa marianita") || hText.includes("kitesurf");
   }
   if (q.includes("surf") || q.includes("san mateo")) {
-    if (hText.includes("san mateo") || hText.includes("surf")) return true;
+    return hText.includes("san mateo") || hText.includes("surf");
   }
   if (q.includes("barato") || q.includes("economico")) {
-    if (h.priceFrom <= 28) return true;
+    return h.priceFrom <= 28;
   }
   if (q.includes("lujo") || q.includes("5 estrellas") || q.includes("primera")) {
-    if (h.stars >= 4 || h.priceFrom >= 60) return true;
+    return h.stars >= 4 || h.priceFrom >= 60;
   }
 
-  const significantTokens = tokens.filter(t => !["de", "en", "el", "la", "los", "las", "un", "una", "y", "a", "del", "al"].includes(t));
+  // Filtrar stop-words y "manta" para que "Manta - Los Esteros" filtre solo por "esteros"
+  const stopWords = new Set([
+    "de", "en", "el", "la", "los", "las", "un", "una", "y", "a", "del", "al",
+    "manta", "zona", "sector", "parroquia", "cerca", "playa",
+  ]);
+  const significantTokens = tokens.filter(t => t.length > 1 && !stopWords.has(t));
   if (significantTokens.length === 0) return true;
 
-  return significantTokens.some(tok => hText.includes(tok));
+  return significantTokens.every(tok => hText.includes(tok));
 }
 
 
 
-const DESTINATIONS = [
-  { city: "Manta - Barbasquillo", img: "https://images.unsplash.com/photo-1563629986-97c92e385f66?w=400&h=300&fit=crop&auto=format", hotels: 18, type: "Playa & Zona Hotelera" },
-  { city: "Manta - El Murciélago", img: "https://images.unsplash.com/photo-1563273410-ca16d83b2cce?w=400&h=300&fit=crop&auto=format", hotels: 22, type: "Playa Urbana & Malecón" },
-  { city: "Manta - Tarqui", img: "https://images.unsplash.com/photo-1704908327293-82e8a6026450?w=400&h=300&fit=crop&auto=format", hotels: 38, type: "Parroquia Urbana" },
-  { city: "Manta - Santa Marianita", img: "https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?w=400&h=300&fit=crop&auto=format", hotels: 9, type: "Parroquia Rural · Kitesurf" },
-  { city: "Manta - San Mateo", img: "https://images.unsplash.com/photo-1512918728675-ed5a9ecdebfd?w=400&h=300&fit=crop&auto=format", hotels: 8, type: "Parroquia Urbana · Surf" },
-  { city: "Manta - Los Esteros", img: "https://images.unsplash.com/photo-1590490360182-c33d57733427?w=400&h=300&fit=crop&auto=format", hotels: 15, type: "Parroquia Urbana" },
-  { city: "Manta - San Lorenzo", img: "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=400&h=300&fit=crop&auto=format", hotels: 4, type: "Parroquia Rural · Pacoche" },
-  { city: "Manta - Eloy Alfaro", img: "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=400&h=300&fit=crop&auto=format", hotels: 2, type: "Parroquia Urbana" },
+const MANTA_POINTS_OF_INTEREST = [
+  { name: "Cerca de la playa", query: "Playa", desc: "Barbasquillo, El Murciélago y costas" },
+  { name: "Mall del Pacífico", query: "Mall", desc: "Zona comercial, cines y restaurantes" },
+  { name: "Aeropuerto", query: "Aeropuerto", desc: "A menos de 5 min de la terminal aérea" },
+  { name: "Terminal Terrestre", query: "Terminal", desc: "Acceso rápido para viajes de paso" },
 ];
 
-const MANTA_PLANES_VIAJE = [
-  { name: "Frente al Mar & Atardeceres", query: "Playa", desc: "Barbasquillo y El Murciélago · Piscina y playa a pasos", count: 42, badge: "Más buscado", icon: "🏖️" },
-  { name: "Cerca del Aeropuerto MEC", query: "Aeropuerto", desc: "A ≤ 5 min del Aeropuerto Eloy Alfaro · Viajes ejecutivos", count: 21, badge: "Conexión", icon: "✈️" },
-  { name: "Cerca del Terminal Terrestre", query: "Terminal", desc: "El Palmar y Tarqui · Viajeros de paso y conectividad", count: 28, badge: "Estratégico", icon: "🚌" },
-  { name: "Centro & Mall del Pacífico", query: "Mall", desc: "Zona bancaria, compras, cines y gastronomía urbana", count: 35, badge: "Comercio", icon: "🛍️" },
-  { name: "Ruta del Marisco & Sabores", query: "Gastronomía", desc: "Flavio Reyes y Tarqui · Mariscos y comida manabita", count: 24, badge: "Sabores", icon: "🦐" },
-  { name: "Kitesurf & Deportes de Viento", query: "Santa Marianita", desc: "Santa Marianita y San Mateo · Olas y viento constante", count: 11, badge: "Aventura", icon: "🪁" },
-  { name: "Alojamientos Económicos (<$25)", query: "Tarqui", desc: "Hostales y posadas accesibles en Tarqui y Centro", count: 18, badge: "Económico", icon: "💰" },
-  { name: "Naturaleza & Bosque de Pacoche", query: "San Lorenzo", desc: "San Lorenzo y Cabo San Mateo · Playas vírgenes y paz", count: 9, badge: "Desconexión", icon: "🌿" },
+const MANTA_ZONES = [
+  { name: "Playa El Murciélago", query: "El Murciélago", desc: "Malecón, playa urbana y restaurantes" },
+  { name: "Barbasquillo", query: "Barbasquillo", desc: "Hoteles frente al mar y zona gastronómica" },
+  { name: "Tarqui", query: "Tarqui", desc: "Playa, comercio local y opciones accesibles" },
+  { name: "Los Esteros", query: "Los Esteros", desc: "Zona costera norte" },
+  { name: "Santa Marianita", query: "Santa Marianita", desc: "Playa amplia y kitesurf" },
+  { name: "San Mateo", query: "San Mateo", desc: "Puerto, miradores y surf" },
+  { name: "San Lorenzo", query: "San Lorenzo", desc: "Reserva Pacoche y playas tranquilas" },
+  { name: "Eloy Alfaro", query: "Eloy Alfaro", desc: "Zona urbana y residencial" },
 ];
 
-const MANTA_PARROQUIAS_OFICIALES = [
-  { name: "Manta (Matriz)", query: "Manta", type: "Parroquia Urbana", desc: "Barbasquillo, El Murciélago, Malecón y Centro", count: 40, icon: "🏛️" },
-  { name: "Tarqui", query: "Tarqui", type: "Parroquia Urbana", desc: "Playa de Tarqui, hotelería y comercio tradicional", count: 38, icon: "🏖️" },
-  { name: "Los Esteros", query: "Los Esteros", type: "Parroquia Urbana", desc: "Zona costera, hoteles y playas del norte", count: 15, icon: "🌊" },
-  { name: "San Mateo", query: "San Mateo", type: "Parroquia Urbana", desc: "Puerto pesquero artesanal, acantilados y surf", count: 8, icon: "⛵" },
-  { name: "Santa Marianita", query: "Santa Marianita", type: "Parroquia Rural", desc: "Capital del kitesurf del Ecuador y playa amplia", count: 9, icon: "🪁" },
-  { name: "San Lorenzo", query: "San Lorenzo", type: "Parroquia Rural", desc: "Reserva Marina de Pacoche, El Faro y senderos", count: 4, icon: "🌿" },
-  { name: "Eloy Alfaro", query: "Eloy Alfaro", type: "Parroquia Urbana", desc: "Sector residencial y comercial del cantón", count: 2, icon: "🏘️" },
-];
+// Iconos monocromáticos ligeros (estilo editorial, sin emojis)
+function IconPin({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+      <circle cx="12" cy="10" r="3" />
+    </svg>
+  );
+}
 
-const MANTA_SECTORES_DESTACADOS = [
-  { name: "Barbasquillo", query: "Barbasquillo", parroquia: "Parroquia Manta", desc: "Hoteles frente al mar, gastronomía y alta gama", count: 18, badge: "Exclusivo", icon: "🍸" },
-  { name: "Playa El Murciélago", query: "El Murciélago", parroquia: "Parroquia Manta", desc: "Malecón escénico, playa urbana y vida nocturna", count: 22, badge: "Popular", icon: "🌴" },
-  { name: "Playa Santa Marianita", query: "Santa Marianita", parroquia: "Parroquia Rural", desc: "Kitesurf, viento constante y mar abierto", count: 9, badge: "Kitesurf", icon: "🪁" },
-  { name: "San Lorenzo & Pacoche", query: "San Lorenzo", parroquia: "Parroquia Rural", desc: "Naturaleza, bosque húmedo y playas vírgenes", count: 4, badge: "Ecoturismo", icon: "🐢" },
-  { name: "Playa Tarqui", query: "Tarqui", parroquia: "Parroquia Tarqui", desc: "Gastronomía marina, mariscos y tradición", count: 38, badge: "Tradición", icon: "🐟" },
-  { name: "Puerto San Mateo", query: "San Mateo", parroquia: "Parroquia San Mateo", desc: "Miradores marinos y surf sobre olas derechas", count: 8, badge: "Surf & Puerto", icon: "🌊" },
-];
+function IconCalendar({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="18" rx="2" />
+      <line x1="16" y1="2" x2="16" y2="6" />
+      <line x1="8" y1="2" x2="8" y2="6" />
+      <line x1="3" y1="10" x2="21" y2="10" />
+    </svg>
+  );
+}
+
+function IconUsers({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+    </svg>
+  );
+}
+
+function IconMap({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
+      <line x1="9" y1="3" x2="9" y2="18" />
+      <line x1="15" y1="6" x2="15" y2="21" />
+    </svg>
+  );
+}
+
+function IconSun({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+    </svg>
+  );
+}
+
+function IconMoon({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+    </svg>
+  );
+}
 
 
 
@@ -347,11 +415,8 @@ function SearchBar({
 }) {
   const tx = useI18n();
   const [isPopOpen, setIsPopOpen] = useState(false);
-  const [isMapModalOpen, setIsMapModalOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<"planes" | "sectores" | "parroquias" | "todo">("planes");
   const popoverRef = useRef<HTMLDivElement>(null);
 
-  // Cerrar al hacer clic fuera
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
@@ -362,39 +427,35 @@ function SearchBar({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  const publicHotels = getPublicHotels();
+  const typed = params.destination.trim().toLowerCase();
+  const matchingPois = typed
+    ? MANTA_POINTS_OF_INTEREST.filter(p => `${p.name} ${p.query} ${p.desc}`.toLowerCase().includes(typed))
+    : MANTA_POINTS_OF_INTEREST;
+  const matchingZones = typed
+    ? MANTA_ZONES.filter(z => `${z.name} ${z.query} ${z.desc}`.toLowerCase().includes(typed))
+    : MANTA_ZONES;
+
   function handleSelectDestination(destQuery: string) {
     onChange({ ...params, destination: destQuery });
     setIsPopOpen(false);
   }
 
-  function handleClear() {
-    onChange({ ...params, destination: "" });
-    setIsPopOpen(false);
-  }
-
   return (
     <div
-      className={`w-full max-w-full flex flex-col md:flex-row gap-2.5 md:items-end ${
+      className={`w-full max-w-full flex flex-col md:flex-row md:items-stretch bg-card border border-border text-left ${
         variant === "hero"
-          ? "p-3 sm:p-4 rounded-2xl bg-card shadow-xl shadow-slate-900/10 border border-border/90"
-          : "p-2.5 rounded-2xl border border-border bg-card shadow-xs"
+          ? "rounded-2xl shadow-lg shadow-slate-950/15 p-1.5 gap-1.5 md:gap-0 md:divide-x md:divide-border"
+          : "rounded-xl shadow-xs p-1.5 gap-1.5 md:gap-0 md:divide-x md:divide-border"
       }`}
-      style={{ borderColor: variant === "sticky" ? "var(--border)" : undefined }}
     >
-      {/* ─── Selector de Destino Moderno (Solid Clean Popover) ─── */}
-      <div className="flex-1 min-w-0 relative" ref={popoverRef}>
-        <div className="mb-1">
-          <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-            <span>📍</span>
-            <span>{tx("¿Cerca de dónde necesitas estar?")}</span>
+      {/* ─── Zonas y puntos de interés en Manta ─── */}
+      <div className="flex-1 min-w-0 relative flex items-center px-3 py-1.5" ref={popoverRef}>
+        <IconPin className="w-4 h-4 text-muted-foreground shrink-0 mr-2.5" />
+        <div className="flex-1 min-w-0">
+          <label className="block text-[11px] font-medium text-muted-foreground leading-none mb-1">
+            {tx("Zonas y puntos de interés")}
           </label>
-        </div>
-
-        <div className="relative">
-          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-muted-foreground">
-            <span className="text-sm">🔍</span>
-          </div>
-
           <input
             type="text"
             value={params.destination}
@@ -412,348 +473,168 @@ function SearchBar({
                 setIsPopOpen(false);
               }
             }}
-            placeholder={tx("Aeropuerto, Terminal, Playa Murciélago, Mall o nombre de hotel...")}
-            className="w-full pl-8 pr-8 py-2.5 rounded-xl border border-border bg-background hover:bg-card focus:bg-card text-sm font-semibold text-foreground placeholder:text-muted-foreground outline-none transition-all focus:ring-2 focus:ring-amber-500/25 focus:border-amber-400 cursor-pointer shadow-2xs"
+            placeholder={tx("Toda Manta, playa, aeropuerto o mall")}
+            className="w-full bg-transparent text-sm font-medium text-foreground placeholder:text-muted-foreground/80 outline-none pr-6"
           />
-
-          {params.destination && (
-            <button
-              type="button"
-              onClick={handleClear}
-              className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-muted-foreground hover:text-foreground cursor-pointer text-xs font-bold"
-              title={tx("Borrar filtro de destino")}
-            >
-              ✕
-            </button>
-          )}
         </div>
 
-        {/* ─── Modern Travel Explorer Popover (Airbnb Style: 100% Light, Espacioso y Visual) ─── */}
-        {isPopOpen && (
-          <div
-            className="absolute left-0 top-full mt-2 w-full sm:w-[500px] max-w-[96vw] rounded-2xl bg-card border border-border/90 shadow-2xl shadow-slate-900/15 z-50 overflow-hidden text-left animate-in fade-in zoom-in-95 duration-150"
+        {params.destination && (
+          <button
+            type="button"
+            onClick={() => {
+              onChange({ ...params, destination: "" });
+              setIsPopOpen(false);
+            }}
+            className="p-1 text-muted-foreground hover:text-foreground cursor-pointer text-xs"
+            title={tx("Borrar filtro de destino")}
+            aria-label={tx("Borrar filtro de destino")}
           >
-            {/* Header Amigable y Luminoso (Sin barras negras) */}
-            <div className="px-4 pt-3.5 pb-2.5 bg-card border-b border-border flex items-center justify-between">
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-sm">🧭</span>
-                  <h4 className="font-bold text-xs text-foreground">{tx("Explora Manta por zona")}</h4>
-                  <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                    {tx("116 alojamientos")}
-                  </span>
-                </div>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  {tx("Elige una parroquia oficial o una playa turística destacada")}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsPopOpen(false)}
-                className="w-7 h-7 rounded-full bg-muted hover:bg-slate-200 text-muted-foreground hover:text-foreground text-xs flex items-center justify-center cursor-pointer transition-colors"
-                title={tx("Cerrar")}
-              >
-                ✕
-              </button>
-            </div>
+            ✕
+          </button>
+        )}
 
-            {/* Banner Destacado: Abrir Mapa Real */}
-            <div className="p-3 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white rounded-xl mb-2.5 flex items-center justify-between shadow-xs border border-slate-700/60">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-amber-500 text-slate-950 flex items-center justify-center text-base shrink-0 font-bold">
-                  🗺️
-                </div>
-                <div>
-                  <p className="font-bold text-xs text-white leading-tight">{tx("Mapa Geográfico del Cantón")}</p>
-                  <p className="text-[10px] text-slate-300">{tx("Explora las 7 parroquias en el mapa interactivo real")}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsPopOpen(false);
-                  setIsMapModalOpen(true);
-                }}
-                className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs transition-all cursor-pointer shrink-0 shadow-xs flex items-center gap-1 hover:scale-105"
-              >
-                <span>{tx("Abrir Mapa")}</span>
-                <span>↗</span>
-              </button>
-            </div>
-
-            {/* Chips de Categoría Rápidos */}
-            <div className="px-4 py-2 bg-background/70 border-b border-border flex items-center gap-1.5 overflow-x-auto text-[11px] no-scrollbar">
-              <button
-                type="button"
-                onClick={() => setActiveTab("planes")}
-                className={`py-1 px-3 rounded-full whitespace-nowrap transition-all cursor-pointer font-bold flex items-center gap-1 text-[11px] ${
-                  activeTab === "planes"
-                    ? "bg-amber-500 text-slate-950 shadow-xs"
-                    : "bg-card text-muted-foreground border border-border hover:bg-muted"
-                }`}
-              >
-                <span>✨</span>
-                <span>{tx("Propósito de Viaje")}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("sectores")}
-                className={`py-1 px-2.5 rounded-full whitespace-nowrap transition-all cursor-pointer font-semibold flex items-center gap-1 text-[11px] ${
-                  activeTab === "sectores"
-                    ? "bg-slate-900 text-white shadow-xs"
-                    : "bg-card text-muted-foreground border border-border hover:bg-muted"
-                }`}
-              >
-                <span>🏖️</span>
-                <span>{tx("Playas & Zonas")}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("parroquias")}
-                className={`py-1 px-2.5 rounded-full whitespace-nowrap transition-all cursor-pointer font-semibold flex items-center gap-1 text-[11px] ${
-                  activeTab === "parroquias"
-                    ? "bg-slate-900 text-white shadow-xs"
-                    : "bg-card text-muted-foreground border border-border hover:bg-muted"
-                }`}
-              >
-                <span>🏛️</span>
-                <span>{tx("7 Parroquias")}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsPopOpen(false);
-                  setIsMapModalOpen(true);
-                }}
-                className="py-1 px-3 rounded-full whitespace-nowrap transition-all cursor-pointer font-bold flex items-center gap-1 text-[11px] bg-slate-900 hover:bg-slate-800 text-amber-400 shadow-xs ml-auto"
-              >
-                <span>🗺️</span>
-                <span>{tx("Ver Mapa")}</span>
-              </button>
-            </div>
-
-            {/* Contenido según pestaña */}
-            <div className="max-h-80 overflow-y-auto p-3 text-xs">
-              {/* Pestaña 1: Propósito de Viaje (Humanizado sin nombres de barrios) */}
-              {activeTab === "planes" && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {MANTA_PLANES_VIAJE.map(pv => (
-                    <button
-                      key={pv.name}
-                      type="button"
-                      onClick={() => handleSelectDestination(pv.query)}
-                      className="p-2.5 rounded-xl border border-slate-150 hover:border-amber-400 bg-card hover:bg-amber-50/50 text-left transition-all cursor-pointer group flex flex-col justify-between hover:shadow-sm"
-                    >
-                      <div className="flex items-start justify-between gap-1 mb-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-base group-hover:scale-110 transition-transform">{pv.icon}</span>
-                          <span className="font-bold text-foreground text-xs group-hover:text-amber-800">
-                            {pv.name}
-                          </span>
-                        </div>
-                        <span className="text-[10px] font-semibold text-muted-foreground bg-muted px-1.5 py-0.2 rounded-md">
-                          {pv.count} {tx("hot.")}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-1 text-[10px]">
-                        <span className="text-muted-foreground truncate max-w-[170px]">{pv.desc}</span>
-                        <span className="text-[8px] font-bold px-1.5 py-0.2 rounded uppercase shrink-0 bg-amber-50 text-amber-800 border border-amber-200">
-                          {pv.badge}
-                        </span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
+        {/* Dropdown limpio solo por puntos de interés y zonas de Manta */}
+        {isPopOpen && (
+          <div className="absolute left-0 top-full mt-3 w-full sm:w-[380px] max-w-[94vw] rounded-xl bg-card border border-border shadow-xl z-50 overflow-hidden text-left">
+            <div className="max-h-96 overflow-y-auto py-1.5">
+              {params.destination && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectDestination("")}
+                  className="w-full px-3.5 py-2 text-left hover:bg-muted/70 flex items-center justify-between gap-2 transition-colors cursor-pointer border-b border-border/60"
+                >
+                  <div>
+                    <p className="text-xs font-semibold text-foreground">{tx("Toda Manta")}</p>
+                    <p className="text-[11px] text-muted-foreground">{publicHotels.length} {tx("alojamientos disponibles")}</p>
+                  </div>
+                </button>
               )}
-              {/* Pestaña 1: Parroquias Oficiales en Cuadrícula */}
-              {activeTab === "parroquias" && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {MANTA_PARROQUIAS_OFICIALES.map(p => (
+
+              {matchingPois.length > 0 && (
+                <div className="py-1 border-b border-border/60">
+                  <p className="px-3.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    {tx("Puntos de interés")}
+                  </p>
+                  {matchingPois.map(p => (
                     <button
                       key={p.name}
                       type="button"
                       onClick={() => handleSelectDestination(p.query)}
-                      className="p-2.5 rounded-xl border border-slate-150 hover:border-amber-300 bg-card hover:bg-amber-50/40 text-left transition-all cursor-pointer group flex flex-col justify-between hover:shadow-sm"
+                      className="w-full px-3.5 py-2 text-left hover:bg-muted/70 flex items-start gap-2.5 transition-colors cursor-pointer"
                     >
-                      <div className="flex items-start justify-between gap-1 mb-1.5">
-                        <div className="flex items-center gap-2">
-                          <span className="text-base group-hover:scale-110 transition-transform">{p.icon}</span>
-                          <span className="font-bold text-foreground text-xs group-hover:text-amber-900">
-                            {p.name}
-                          </span>
-                        </div>
-                        <span className="text-[10px] font-semibold text-muted-foreground bg-muted px-1.5 py-0.2 rounded-md">
-                          {p.count} {tx("hot.")}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-1 text-[10px]">
-                        <span className="text-muted-foreground truncate max-w-[160px]">{tx(p.desc)}</span>
-                        <span
-                          className={`text-[8px] font-bold px-1.5 py-0.2 rounded uppercase shrink-0 ${
-                            p.type.includes("Rural")
-                              ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                              : "bg-blue-50 text-blue-800 border border-blue-200"
-                          }`}
-                        >
-                          {p.type.includes("Rural") ? tx("Rural") : tx("Urbana")}
-                        </span>
+                      <IconPin className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-foreground">{tx(p.name)}</p>
+                        <p className="text-[11px] text-muted-foreground">{tx(p.desc)}</p>
                       </div>
                     </button>
                   ))}
                 </div>
               )}
 
-              {/* Pestaña 2: Playas y Sectores Destacados en Cuadrícula */}
-              {activeTab === "sectores" && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {MANTA_SECTORES_DESTACADOS.map(s => (
-                    <button
-                      key={s.name}
-                      type="button"
-                      onClick={() => handleSelectDestination(s.query)}
-                      className="p-2.5 rounded-xl border border-slate-150 hover:border-amber-300 bg-card hover:bg-amber-50/40 text-left transition-all cursor-pointer group flex flex-col justify-between hover:shadow-sm"
-                    >
-                      <div className="flex items-start justify-between gap-1 mb-1.5">
-                        <div className="flex items-center gap-2">
-                          <span className="text-base group-hover:scale-110 transition-transform">{s.icon}</span>
-                          <span className="font-bold text-foreground text-xs group-hover:text-amber-900">
-                            {s.name}
-                          </span>
-                        </div>
-                        <span className="text-[10px] font-semibold text-muted-foreground bg-muted px-1.5 py-0.2 rounded-md">
-                          {s.count} {tx("hot.")}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-1 text-[10px]">
-                        <span className="text-muted-foreground truncate max-w-[160px]">{tx(s.desc)}</span>
-                        <span className="text-[8px] font-bold px-1.5 py-0.2 rounded uppercase shrink-0 bg-amber-50 text-amber-800 border border-amber-200">
-                          {tx(s.badge)}
-                        </span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {/* Pestaña 3: Todo el Cantón */}
-              {activeTab === "todo" && (
-                <div className="p-4 text-center space-y-2 bg-background/70 rounded-xl border border-slate-150">
-                  <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-900 flex items-center justify-center text-xl mx-auto shadow-2xs">
-                    🌊
-                  </div>
-                  <p className="font-bold text-foreground text-xs">{tx("Catálogo Completo de Manta")}</p>
-                  <p className="text-[11px] text-muted-foreground max-w-xs mx-auto leading-relaxed">
-                    {tx("Visualiza los 116 hoteles, hostales y hosterías registrados en las 7 parroquias del cantón.")}
+              {matchingZones.length > 0 && (
+                <div className="py-1">
+                  <p className="px-3.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    {tx("Zonas de Manta")}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectDestination("")}
-                    className="w-full py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer transition-colors shadow-xs"
-                  >
-                    {tx("Ver los 116 Alojamientos de Manta")}
-                  </button>
+                  {matchingZones.map(z => (
+                    <button
+                      key={z.name}
+                      type="button"
+                      onClick={() => handleSelectDestination(z.query)}
+                      className="w-full px-3.5 py-2 text-left hover:bg-muted/70 flex items-start gap-2.5 transition-colors cursor-pointer"
+                    >
+                      <IconPin className="w-3.5 h-3.5 text-muted-foreground shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-foreground">{tx(z.name)}</p>
+                        <p className="text-[11px] text-muted-foreground">{tx(z.desc)}</p>
+                      </div>
+                    </button>
+                  ))}
                 </div>
               )}
-            </div>
 
-            {/* Pie del Popover */}
-            <div className="px-4 py-2 bg-background border-t border-border flex items-center justify-between text-[10px] text-muted-foreground">
-              <span>{tx("💡 También puedes escribir directamente el nombre del sector")}</span>
-              {params.destination && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChange({ ...params, destination: "" });
-                    setIsPopOpen(false);
-                  }}
-                  className="text-amber-700 hover:underline font-semibold cursor-pointer"
-                >
-                  {tx("Limpiar filtro")}
-                </button>
+              {matchingPois.length === 0 && matchingZones.length === 0 && (
+                <p className="px-3.5 py-4 text-xs text-muted-foreground text-center">
+                  {tx("Presiona Buscar para ver resultados en Manta.")}
+                </p>
               )}
             </div>
           </div>
         )}
       </div>
 
-      {/* ─── Fechas (Llegada & Salida) ─── */}
-      <div className="grid grid-cols-2 gap-2 md:flex md:gap-2">
-        <div className="min-w-0 sm:w-32">
-          <label className="block text-[10px] font-bold uppercase tracking-wider mb-1 text-muted-foreground text-left flex items-center gap-1">
-            <span>📅</span>
-            <span>{tx("Llegada")}</span>
-          </label>
-          <input
-            type="date"
-            className="w-full px-2.5 py-2.5 rounded-xl border border-border bg-background/70 hover:bg-card focus:bg-card text-xs sm:text-sm font-semibold outline-none text-foreground focus:ring-2 focus:ring-amber-500/25 focus:border-amber-400 transition-all cursor-pointer shadow-2xs"
-            style={{ colorScheme: "light" }}
-            value={params.checkIn}
-            min={todayStr()}
-            onChange={e =>
-              onChange({
-                ...params,
-                checkIn: e.target.value,
-                checkOut: params.checkOut && e.target.value >= params.checkOut ? addDays(e.target.value, 1) : params.checkOut,
-              })
-            }
-          />
-        </div>
-
-        <div className="min-w-0 sm:w-32">
-          <label className="block text-[10px] font-bold uppercase tracking-wider mb-1 text-muted-foreground text-left flex items-center gap-1">
-            <span>📅</span>
-            <span>{tx("Salida")}</span>
-          </label>
-          <input
-            type="date"
-            className="w-full px-2.5 py-2.5 rounded-xl border border-border bg-background/70 hover:bg-card focus:bg-card text-xs sm:text-sm font-semibold outline-none text-foreground focus:ring-2 focus:ring-amber-500/25 focus:border-amber-400 transition-all cursor-pointer shadow-2xs"
-            style={{ colorScheme: "light" }}
-            value={params.checkOut}
-            min={params.checkIn ? addDays(params.checkIn, 1) : addDays(todayStr(), 1)}
-            onChange={e => onChange({ ...params, checkOut: e.target.value })}
-          />
+      {/* ─── Fechas (Entrada — Salida) ─── */}
+      <div className="flex items-center px-3 py-1.5 gap-2.5 md:w-[290px] shrink-0 border-t md:border-t-0 border-border/60">
+        <IconCalendar className="w-4 h-4 text-muted-foreground shrink-0" />
+        <div className="grid grid-cols-2 gap-2 flex-1 min-w-0">
+          <div className="min-w-0">
+            <label className="block text-[11px] font-medium text-muted-foreground leading-none mb-1">
+              {tx("Entrada")}
+            </label>
+            <input
+              type="date"
+              className="w-full bg-transparent text-xs sm:text-[13px] font-medium outline-none text-foreground cursor-pointer"
+              value={params.checkIn}
+              min={todayStr()}
+              onChange={e =>
+                onChange({
+                  ...params,
+                  checkIn: e.target.value,
+                  checkOut: params.checkOut && e.target.value >= params.checkOut ? addDays(e.target.value, 1) : params.checkOut,
+                })
+              }
+            />
+          </div>
+          <div className="min-w-0">
+            <label className="block text-[11px] font-medium text-muted-foreground leading-none mb-1">
+              {tx("Salida")}
+            </label>
+            <input
+              type="date"
+              className="w-full bg-transparent text-xs sm:text-[13px] font-medium outline-none text-foreground cursor-pointer"
+              value={params.checkOut}
+              min={params.checkIn ? addDays(params.checkIn, 1) : addDays(todayStr(), 1)}
+              onChange={e => onChange({ ...params, checkOut: e.target.value })}
+            />
+          </div>
         </div>
       </div>
 
       {/* ─── Huéspedes ─── */}
-      <div className="min-w-0 md:w-32">
-        <label className="block text-[10px] font-bold uppercase tracking-wider mb-1 text-muted-foreground text-left flex items-center gap-1">
-          <span>👥</span>
-          <span>{tx("Huéspedes")}</span>
-        </label>
-        <select
-          className="w-full px-3 py-2.5 rounded-xl border border-border bg-background/70 hover:bg-card focus:bg-card text-sm font-semibold outline-none text-foreground focus:ring-2 focus:ring-amber-500/25 focus:border-amber-400 transition-all cursor-pointer shadow-2xs"
-          value={params.adults}
-          onChange={e => onChange({ ...params, adults: Number(e.target.value) })}
-        >
-          {[1, 2, 3, 4, 5, 6].map(n => (
-            <option key={n} value={n}>
-              {n} {n > 1 ? tx("adultos") : tx("adulto")}
-            </option>
-          ))}
-        </select>
+      <div className="flex items-center px-3 py-1.5 gap-2.5 md:w-36 shrink-0 border-t md:border-t-0 border-border/60">
+        <IconUsers className="w-4 h-4 text-muted-foreground shrink-0" />
+        <div className="flex-1 min-w-0">
+          <label className="block text-[11px] font-medium text-muted-foreground leading-none mb-1">
+            {tx("Huéspedes")}
+          </label>
+          <select
+            className="w-full bg-transparent text-sm font-medium outline-none text-foreground cursor-pointer"
+            value={params.adults}
+            onChange={e => onChange({ ...params, adults: Number(e.target.value) })}
+          >
+            {[1, 2, 3, 4, 5, 6].map(n => (
+              <option key={n} value={n}>
+                {n} {n > 1 ? tx("adultos") : tx("adulto")}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
-      {/* ─── Botón de Búsqueda Moderno ─── */}
-      <button
-        type="button"
-        onClick={() => {
-          setIsPopOpen(false);
-          onSearch();
-        }}
-        className="w-full md:w-auto px-7 py-2.5 rounded-xl font-black text-sm transition-all whitespace-nowrap cursor-pointer text-center bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 shadow-md hover:shadow-lg hover:scale-[1.02] active:scale-95 shrink-0 flex items-center justify-center gap-1.5"
-      >
-        <span>🔍</span>
-        <span>{tx("Buscar Hoteles")}</span>
-      </button>
-
-      {/* ─── Modal de Mapa Geográfico Real (Leaflet / CartoDB) ─── */}
-      <MantaMapModal
-        isOpen={isMapModalOpen}
-        onClose={() => setIsMapModalOpen(false)}
-        onSelectDestination={handleSelectDestination}
-        hotels={getPublicHotels()}
-      />
+      {/* ─── Botón Buscar ─── */}
+      <div className="md:pl-2 flex items-center">
+        <button
+          type="button"
+          onClick={() => {
+            setIsPopOpen(false);
+            onSearch();
+          }}
+          className="w-full md:w-auto px-6 py-3 rounded-xl font-semibold text-sm transition-colors whitespace-nowrap cursor-pointer text-center bg-amber-500 hover:bg-amber-600 text-slate-950 shrink-0"
+        >
+          {tx("Buscar hoteles")}
+        </button>
+      </div>
     </div>
   );
 }
@@ -895,7 +776,7 @@ function AccountView({
               </div>
               <p className="text-xs text-muted-foreground mt-0.5">{user.email} · {profile.phone}</p>
               <p className="text-[11px] text-muted-foreground mt-1">
-                {tx("Reserva directa oficial · Sin sobreprecios ni cargos ocultos de intermediarios")}
+                {tx("Reservas directo con el hotel, sin recargos")}
               </p>
             </div>
           </div>
@@ -1142,6 +1023,14 @@ function AccountView({
                   <span className="text-amber-600 font-bold group-hover:translate-x-1 transition-transform">📞</span>
                 </a>
                 <button
+                  type="button"
+                  onClick={() => openGuestSupportChat(user.name, user.email)}
+                  className="w-full py-2.5 flex items-center justify-between text-left hover:text-amber-600 transition-colors cursor-pointer group"
+                >
+                  <span className="text-foreground font-medium group-hover:text-amber-600">{tx("Chat de Soporte AlojaManta (Novedades de la App)")}</span>
+                  <span className="text-amber-600 font-bold group-hover:translate-x-1 transition-transform">→</span>
+                </button>
+                <button
                   onClick={() => setActiveTab("reservations")}
                   className="w-full py-2.5 flex items-center justify-between text-left hover:text-amber-600 transition-colors cursor-pointer group"
                 >
@@ -1222,13 +1111,28 @@ function AccountView({
                           <p className="text-xs text-muted-foreground">{tx(getPaymentLabel(res))}</p>
                           <RequestDeadline reservation={res} />
                         </div>
-                        <div className="flex items-center gap-2.5">
-                          <p className="font-black text-lg text-foreground">{fmt(res.total)}</p>
+                        <div className="flex items-center gap-2 flex-wrap justify-end">
+                          <p className="font-black text-lg text-foreground mr-1">{fmt(res.total)}</p>
+                          <button
+                            type="button"
+                            onClick={() => openGuestChatForReservation(res, "normal")}
+                            className="text-xs px-3 py-1.5 rounded-xl font-bold transition-all border border-border bg-card hover:bg-muted text-foreground cursor-pointer flex items-center gap-1.5"
+                          >
+                            <IconMessenger className="w-3.5 h-3.5 text-amber-600" />
+                            <span>{tx("Mensaje al hotel")}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openGuestChatForReservation(res, "lodging_issue")}
+                            className="text-xs px-2.5 py-1.5 rounded-xl font-semibold transition-all border border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 cursor-pointer"
+                            title={tx("Reportar un inconveniente al Administrador del Hotel")}
+                          >
+                            {tx("Reportar inconveniente")}
+                          </button>
                           <button
                             onClick={() => onViewVoucher(res)}
                             className="text-xs px-3.5 py-1.5 rounded-xl font-bold transition-all bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-xs cursor-pointer flex items-center gap-1"
                           >
-                            <span>🧾</span>
                             <span>{tx("Ver Voucher")}</span>
                           </button>
                           {canCancelReservation(res) && (
@@ -1276,7 +1180,7 @@ function AccountView({
               {tx("Datos Personales del Huésped")}
             </h3>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {tx("Esta información agiliza la validación de tu reserva en la recepción de los hoteles de Manta.")}
+              {tx("Con esto tu llegada al hotel es más rápida.")}
             </p>
           </div>
 
@@ -1507,7 +1411,7 @@ function AccountView({
                   {tx("Acerca de AlojaManta")}
                 </h3>
                 <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-                  {tx("Red oficial de comercialización directa y formalización hotelera del Cantón Manta.")}
+                  {tx("Hoteles de Manta, reservados directo.")}
                 </p>
               </div>
             </div>
@@ -1561,7 +1465,7 @@ function AccountView({
                   <span>{tx("Confirmación Digital Inmediata")}</span>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  {tx("Cada reserva genera un voucher oficial con código de confirmación y token de verificación instantáneo para recepción sin trámites engorrosos ni papeleo innecesario.")}
+                  {tx("Al reservar te llega un código. Lo muestras en recepción y listo.")}
                 </p>
               </div>
             </div>
@@ -1624,7 +1528,7 @@ function AboutModal({
                 {tx("Acerca de AlojaManta")}
               </h3>
               <p className="text-xs text-muted-foreground">
-                {tx("Red oficial de reservas directas y formalización hotelera del Cantón Manta")}
+                {tx("Hoteles de Manta, reservados directo")}
               </p>
             </div>
           </div>
@@ -1674,10 +1578,10 @@ function AboutModal({
             <div className="p-3.5 rounded-xl border border-border bg-background/70">
               <div className="flex items-center gap-2 font-bold text-foreground mb-1">
                 <span className="text-base">🏛️</span>
-                <span>{tx("Comprobante Oficial de Reserva")}</span>
+                <span>{tx("Voucher de reserva")}</span>
               </div>
               <p className="text-[11px] text-muted-foreground">
-                {tx("El comprobante oficial con 15% de IVA y detalle de reserva certifica tu estancia y pago anticipado.")}
+                {tx("Tu voucher muestra lo que pagaste, con el IVA incluido.")}
               </p>
             </div>
 
@@ -1687,7 +1591,7 @@ function AboutModal({
                 <span>{tx("Vouchers con Código de Confirmación")}</span>
               </div>
               <p className="text-[11px] text-muted-foreground">
-                {tx("Confirmación instantánea con código de reserva único descargable en PDF o guardado en tu cuenta para un registro ágil en recepción.")}
+                {tx("Puedes descargarlo en PDF o verlo en tu cuenta cuando quieras.")}
               </p>
             </div>
           </div>
@@ -1761,7 +1665,7 @@ function LegalModal({ onClose }: { onClose: () => void }) {
             <span className="text-2xl">🏛️</span>
             <div>
               <h3 className="font-bold text-foreground text-lg" style={{ fontFamily: "DM Serif Display, serif" }}>
-                {tx("Términos del Servicio y Privacidad LOPDP")}
+                {tx("Términos y privacidad")}
               </h3>
               <p className="text-xs text-muted-foreground">
                 {tx("Normativa tributaria y condiciones de reserva en AlojaManta")}
@@ -2169,7 +2073,6 @@ function LoginModal({
                   onClick={() => handleDemoLogin({ name: "Carlos Méndez", email: "cmendez@gmail.com" })}
                   className="w-full py-2 px-3 text-xs rounded-xl border border-amber-300 bg-amber-50 text-amber-900 font-semibold hover:bg-amber-100 flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <span aria-hidden="true">⚡</span>
                   <span>{tx("Ingresar como Carlos Méndez")}</span>
                 </button>
                 <button
@@ -2186,7 +2089,7 @@ function LoginModal({
               <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-900">
                 <p className="font-bold">{tx("Panel Multi-Hotel Cantón Manta (116 Alojamientos)")}</p>
                 <p className="text-[11px] text-amber-800 mt-0.5">
-                  {tx("Acceso directo con roles RBAC para los 116 establecimientos oficiales del Catastro de Manta.")}
+                  {tx("Entrada para el personal de los hoteles.")}
                 </p>
               </div>
 
@@ -2301,8 +2204,12 @@ function BookingModal({
     dni: "",
     razonSocial: "",
     country: "Ecuador",
+    province: "Pichincha",
     city: "Manta",
     address: "",
+    travelPurpose: "Vacacional / Playa",
+    travelPurposeOther: "",
+    lopdpConsent: true,
     notes: "",
   });
 
@@ -2316,7 +2223,7 @@ function BookingModal({
 
   const hotelMeta = HOTEL_COMMERCIAL_INFO[hotel.id] || HOTEL_COMMERCIAL_INFO["costa-sol"];
   const [resId] = useState(() => `RES-${Math.floor(Math.random() * 90000) + 10000}`);
-  const [invoiceId] = useState(() => `${hotelMeta.estab || "001"}-${hotelMeta.ptoEmi || "001"}-${String(Math.floor(Math.random() * 900000) + 100000).padStart(9, "0")}`);
+  const [invoiceId] = useState(() => `REC-${hotelMeta.estab || "001"}-${String(Math.floor(Math.random() * 900000) + 100000)}`);
   const [issueDate] = useState(() => new Date().toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }));
   const [verifyCode] = useState(() => Math.random().toString(36).slice(2, 6).toUpperCase());
   const last4 = cardNum.replace(/\s/g, "").slice(-4) || "8890";
@@ -2324,7 +2231,7 @@ function BookingModal({
   const STEPS: { k: BookingStep; l: string }[] = [
     { k: "details", l: tx("1. Datos y Tarifa") },
     { k: "payment", l: tx("2. Pago Seguro") },
-    { k: "invoice", l: tx("3. Voucher Oficial") },
+    { k: "invoice", l: tx("3. Voucher") },
   ];
 
   const stepIndex = STEPS.findIndex(s => s.k === step);
@@ -2348,6 +2255,14 @@ function BookingModal({
     }
     if (docType === "RUC" && form.dni.replace(/\D/g, "").length !== 13) {
       setRequestError(tx("El RUC ecuatoriano debe tener 13 dígitos numéricos."));
+      return;
+    }
+    if (form.travelPurpose === "Otro" && !form.travelPurposeOther.trim()) {
+      setRequestError(tx("Por favor escribe el motivo de tu viaje."));
+      return;
+    }
+    if (!form.lopdpConsent) {
+      setRequestError(tx("Necesitamos que aceptes la política de privacidad para seguir."));
       return;
     }
     setRequestError("");
@@ -2386,13 +2301,25 @@ function BookingModal({
             ? "Transferencia Bancaria Directa"
             : "Tarjeta de Crédito / Débito (Pasarela AlojaManta)";
 
+        const settlement = calculatePlatformSettlement(hotel.id, total, params.checkIn);
+        const cleanDigits = cardNum.replace(/\D/g, "");
+        const cardLast4 = payMethod === "card" ? (cleanDigits.slice(-4) || "8890") : undefined;
+        const cardBrand =
+          payMethod === "card"
+            ? cleanDigits.startsWith("5")
+              ? "MASTERCARD"
+              : cleanDigits.startsWith("3")
+              ? "DINERS"
+              : "VISA"
+            : undefined;
+
         const vccCardNumber = `5424 ${Math.floor(Math.random() * 8999 + 1000)} ${Math.floor(Math.random() * 8999 + 1000)} ${Math.floor(Math.random() * 8999 + 1000)}`;
         const virtualCard: VirtualCreditCard = {
           cardNumber: vccCardNumber,
           expiry: "12/28",
           cvv: String(Math.floor(Math.random() * 899 + 100)),
           cardHolder: `ALOJAMANTA B2B · ${hotel.name.slice(0, 16).toUpperCase()}`,
-          amount: total,
+          amount: settlement.netHotelAmount,
           currency: "USD",
           status: "active",
           activationDate: params.checkIn,
@@ -2424,9 +2351,27 @@ function BookingModal({
           payMethod: payMethodLabel,
           guestDocumentType: docType,
           guestDocument: form.dni,
+          guestRazonSocial: form.razonSocial || guestFullName,
+          guestProvince: form.country === "Ecuador" ? form.province : "Exterior",
           guestCity: form.city,
           guestCountry: form.country,
           guestAddress: form.address,
+          travelPurpose: form.travelPurpose === "Otro" ? (form.travelPurposeOther.trim() || "Otro") : form.travelPurpose,
+          lopdpConsent: form.lopdpConsent,
+          cardLast4,
+          cardBrand,
+          breakdown: {
+            roomSubtotal: roomBase,
+            extrasSubtotal: extrasTotal,
+            ivaAmount: iva,
+            ivaPercent: ivaPct,
+            service10Amount: servicio,
+            tasaPernoctacionAmount: tasaPernoctacion,
+            commissionPercent: settlement.commissionPercent,
+            retentionCommissionAmount: settlement.retentionCommissionAmount,
+            netHotelAmount: settlement.netHotelAmount,
+            inAgreement: settlement.inAgreement,
+          },
           virtualCard,
           payment: {
             amount: total,
@@ -2438,7 +2383,10 @@ function BookingModal({
         };
 
         const existing = guestReservationRepository.read() || [];
-        guestReservationRepository.persist([newRes, ...existing]);
+        const saved = guestReservationRepository.save([newRes, ...existing]);
+        if (!saved) {
+          throw new Error("No se pudo guardar la reserva en el almacenamiento local.");
+        }
         consumeRoomAvailability(hotel.id, room);
         setSubmittedReservation(newRes);
         setStep("invoice");
@@ -2451,29 +2399,57 @@ function BookingModal({
           rol: user ? "Huésped Registrado" : "Checkout Invitado",
           modulo: "Motor de Reservas Web",
           accion: "RESERVA_WEB_PAGADA",
-          detalle: `Reserva ${resId} en ${hotel.name} (${room.type}, ${nights} noches) · Total USD $${total.toFixed(2)} liquidado vía intermediario AlojaManta (${ivaPct}% IVA, $2.50 tasa pernoctación)`,
+          hotelId: hotel.id,
+          hotelName: hotel.name,
+          detalle: `Reserva ${resId} en ${hotel.name} (${room.type}, ${nights} noches) · Total USD $${total.toFixed(2)} · Retención comisión: $${settlement.retentionCommissionAmount.toFixed(2)} · Neto hotel: $${settlement.netHotelAmount.toFixed(2)}`,
         });
       } catch (err) {
-        setRequestError(err instanceof Error ? err.message : "Error al procesar el pago");
+        const msg = err instanceof Error ? err.message : "Error al procesar el pago";
+        setRequestError(msg);
+        addErrorLog({
+          usuario: form.email || "Huésped",
+          hotelId: hotel.id,
+          modulo: "PASARELA",
+          codigo: "CHECKOUT_SAVE_ERROR",
+          mensaje: msg,
+        });
       } finally {
         setProcessing(false);
       }
     }, 1200);
   }
 
-  // ── Shared backdrop
-  return (
+  function handlePrintVoucher() {
+    const prevTitle = document.title;
+    const safeHotel = (hotelMeta.nombreComercial || hotel.name)
+      .replace(/[^a-zA-Z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    document.title = `Voucher-${resId}-${safeHotel || "AlojaManta"}`;
+    let restored = false;
+    const restore = () => {
+      if (restored) return;
+      restored = true;
+      document.title = prevTitle;
+      window.removeEventListener("afterprint", restore);
+    };
+    window.addEventListener("afterprint", restore);
+    window.print();
+    window.setTimeout(restore, 1000);
+  }
+
+  // ── Shared backdrop (portaled to document.body for clean single-page PDF/print)
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4"
+      className="booking-modal-overlay fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4"
       style={{ background: "rgba(0,0,0,0.7)", backdropFilter: "blur(6px)" }}
       onClick={e => e.target === e.currentTarget && onClose()}
     >
       <div
-        className="w-full max-w-lg rounded-2xl overflow-hidden shadow-2xl flex flex-col animate-in fade-in zoom-in-95 duration-150 border border-border bg-card"
+        className="booking-modal-dialog w-full max-w-lg rounded-2xl overflow-hidden shadow-2xl flex flex-col animate-in fade-in zoom-in-95 duration-150 border border-border bg-card"
         style={{ maxHeight: "94vh" }}
       >
         {/* Step indicator bar */}
-        <div className="flex flex-shrink-0 border-b border-border bg-background/50">
+        <div data-print-ui className="flex flex-shrink-0 border-b border-border bg-background/50">
           {STEPS.map((s, i) => {
             const done = i < stepIndex;
             const active = s.k === step;
@@ -2496,7 +2472,7 @@ function BookingModal({
 
         {/* Room Header Strip (Compacto y siempre visible) */}
         {step !== "invoice" && (
-          <div className="flex items-center gap-3 px-4 py-2.5 bg-background/80 border-b border-border shrink-0">
+          <div data-print-ui className="flex items-center gap-3 px-4 py-2.5 bg-background/80 border-b border-border shrink-0">
             <img src={room.image} alt={tx(room.type)} className="w-12 h-9 rounded-lg object-cover flex-shrink-0 shadow-xs" />
             <div className="flex-1 min-w-0">
               <p className="font-bold text-foreground text-xs sm:text-sm truncate">{hotel.name}</p>
@@ -2518,7 +2494,7 @@ function BookingModal({
         )}
 
         {/* Scrollable Form Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
+        <div className="booking-modal-body flex-1 overflow-y-auto p-4 space-y-3.5">
           {/* ── STEP 1: DETAILS & TARIFA (Sin fricción ni cuellos de botella) ── */}
           {step === "details" && (
             <div className="space-y-3.5">
@@ -2636,6 +2612,65 @@ function BookingModal({
                     required
                   />
                 </div>
+
+                {/* Demografía y Motivo de Viaje (Para Analítica Turística) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">{tx("Provincia de procedencia")}</label>
+                    <select
+                      value={form.province}
+                      onChange={e => setForm({ ...form, province: e.target.value })}
+                      className="w-full px-2.5 py-2 rounded-xl border text-xs outline-none bg-background text-foreground"
+                      style={{ borderColor: "var(--border)" }}
+                    >
+                      {["Pichincha", "Guayas", "Manabí", "Azuay", "Tungurahua", "Santo Domingo", "El Oro", "Loja", "Imbabura", "Otra / Exterior"].map(prov => (
+                        <option key={prov} value={prov}>{prov}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">{tx("Motivo de viaje")}</label>
+                    <select
+                      value={form.travelPurpose}
+                      onChange={e => setForm({ ...form, travelPurpose: e.target.value, travelPurposeOther: e.target.value === "Otro" ? form.travelPurposeOther : "" })}
+                      className="w-full px-2.5 py-2 rounded-xl border text-xs outline-none bg-background text-foreground"
+                      style={{ borderColor: "var(--border)" }}
+                    >
+                      <option value="Vacacional / Playa">{tx("Vacacional / Playa")}</option>
+                      <option value="Corporativo / Negocios">{tx("Corporativo / Negocios")}</option>
+                      <option value="Evento Deportivo / Kitesurf">{tx("Evento Deportivo / Kitesurf")}</option>
+                      <option value="Gastronomía">{tx("Gastronomía")}</option>
+                      <option value="Tránsito Aeropuerto / Terminal">{tx("Tránsito Aeropuerto / Terminal")}</option>
+                      <option value="Otro">{tx("Otro")}</option>
+                    </select>
+                  </div>
+                  {form.travelPurpose === "Otro" && (
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
+                        {tx("Especifica el motivo de viaje")} *
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        placeholder={tx("Ej: Visita familiar, graduación, cita médica...")}
+                        value={form.travelPurposeOther}
+                        onChange={e => setForm({ ...form, travelPurposeOther: e.target.value })}
+                        className="w-full px-2.5 py-2 rounded-xl border text-xs outline-none bg-background text-foreground focus:border-amber-500"
+                        style={{ borderColor: "var(--border)" }}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <label className="mt-2.5 flex items-start gap-2 text-[11px] text-muted-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.lopdpConsent}
+                    onChange={e => setForm({ ...form, lopdpConsent: e.target.checked })}
+                    className="mt-0.5 accent-amber-500"
+                  />
+                  <span>{tx("Autorizo el tratamiento de mis datos según la política LOPDP para gestionar mi reserva y registro en el hotel.")}</span>
+                </label>
               </div>
 
               {/* Bloque 2: Plan de Tarifa (Compacto) */}
@@ -2871,12 +2906,12 @@ function BookingModal({
 
           {/* ── STEP 3: VOUCHER OFICIAL (Liquidación Inmediata) ── */}
           {step === "invoice" && (
-            <div className="space-y-3.5">
-              <div className="text-center py-2">
-                <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-xl mx-auto mb-1.5 shadow-xs">
+            <div className="booking-voucher-shell space-y-3.5">
+              <div className="booking-voucher-intro text-center py-2">
+                <div className="booking-voucher-check w-10 h-10 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-xl mx-auto mb-1.5 shadow-xs">
                   ✓
                 </div>
-                <h3 className="font-bold text-foreground text-sm" style={{ fontFamily: "DM Serif Display, serif" }}>
+                <h3 className="font-bold text-foreground text-sm sm:text-base" style={{ fontFamily: "DM Serif Display, serif" }}>
                   {tx("¡Pago Aprobado y Reserva Confirmada!")}
                 </h3>
                 <p className="text-[11px] text-muted-foreground">
@@ -2885,97 +2920,131 @@ function BookingModal({
               </div>
 
               {/* Voucher Card */}
-              <div className="rounded-2xl border border-border overflow-hidden shadow-md bg-card">
-                <div className="px-4 py-3 bg-slate-950 text-white flex items-start justify-between">
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <p className="font-bold text-xs text-amber-400" style={{ fontFamily: "DM Serif Display, serif" }}>
+              <div className="booking-voucher-card rounded-2xl border border-border overflow-hidden shadow-md bg-card">
+                <div className="booking-voucher-header px-4 py-3 bg-slate-950 text-white flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <p className="font-bold text-xs sm:text-sm text-amber-400" style={{ fontFamily: "DM Serif Display, serif" }}>
                         {hotelMeta.nombreComercial || hotel.name}
                       </p>
-                      <span className="text-[8px] bg-emerald-500/20 text-emerald-300 font-mono px-1.5 py-0.2 rounded border border-emerald-500/30">
+                      <span className="text-[8px] bg-emerald-500/20 text-emerald-300 font-mono px-1.5 py-0.5 rounded border border-emerald-500/30">
                         {tx("PAGADO")}
                       </span>
                     </div>
-                    <p className="text-[10px] text-slate-300">{hotelMeta.razonSocial}</p>
+                    <p className="text-[10px] text-slate-300 mt-0.5">{hotelMeta.razonSocial}</p>
                     <p className="text-[9px] text-slate-400 font-mono">RUC: {hotelMeta.ruc} · Manta, Ecuador</p>
+                    {hotel.address && (
+                      <p className="text-[9px] text-slate-400 mt-0.5 truncate">{hotel.address}{hotel.phone ? ` · ${hotel.phone}` : ""}</p>
+                    )}
                   </div>
-                  <div className="text-right font-mono">
+                  <div className="text-right font-mono shrink-0">
                     <span className="text-[8px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
                       {tx("VOUCHER")}
                     </span>
-                    <p className="font-bold mt-0.5 text-slate-200 text-[11px]">{invoiceId}</p>
+                    <p className="font-bold mt-1 text-slate-200 text-[11px]">{invoiceId}</p>
+                    <p className="text-[9px] text-slate-400 mt-0.5">{tx("Emitido")}: {issueDate}</p>
                   </div>
                 </div>
 
-                {/* Banner Informativo de Facturación SRI del Hotel */}
-                <div className="px-4 py-2 bg-amber-50 dark:bg-amber-500/10 border-b border-amber-200/80 text-[10px] text-amber-950 dark:text-amber-200 leading-tight">
-                  <p className="font-bold flex items-center gap-1">
-                    <span>🧾</span>
-                    <span>{tx("Emisión de Factura Fiscal Directa por el Hotel:")}</span>
+                {/* Banner Informativo de Facturación Directa del Hotel */}
+                <div className="booking-voucher-notice px-4 py-2 bg-amber-50 dark:bg-amber-500/10 border-b border-amber-200/80 text-[10px] text-amber-950 dark:text-amber-200 leading-tight">
+                  <p className="font-bold">
+                    {tx("Emisión de Factura / Comprobante Directo por el Hotel:")}
                   </p>
-                  <p className="text-muted-foreground mt-0.5">
-                    {tx("Tu reserva está pagada y garantizada por AlojaManta. La factura autorizada por el SRI te la entregará directamente el hotel a tu llegada con tus datos registrados")} ({docType}: {form.dni}).
+                  <p className="booking-voucher-notice-sub text-muted-foreground mt-0.5">
+                    {tx("Tu reserva está pagada y garantizada por AlojaManta. El comprobante comercial te lo entregará directamente el hotel a tu llegada con tus datos registrados")} ({docType}: {form.dni}).
                   </p>
                 </div>
 
                 <div className="grid grid-cols-2 gap-px bg-border text-xs">
-                  <div className="p-2.5 bg-card">
+                  <div className="p-3 bg-card">
                     <p className="text-[9px] font-bold uppercase text-muted-foreground">{tx("Huésped titular")}</p>
                     <p className="font-bold text-foreground text-xs mt-0.5 truncate">{form.name || user?.name || "Huésped Titular"}</p>
-                    <p className="text-[10px] text-muted-foreground font-mono">{docType}: {form.dni}</p>
+                    <p className="text-[10px] text-muted-foreground font-mono mt-0.5">{docType}: {form.dni}</p>
+                    {(form.email || user?.email) && (
+                      <p className="text-[10px] text-muted-foreground truncate mt-0.5">{form.email || user?.email}</p>
+                    )}
                   </div>
-                  <div className="p-2.5 bg-card">
+                  <div className="p-3 bg-card">
                     <p className="text-[9px] font-bold uppercase text-muted-foreground">{tx("Estancia")}</p>
                     <p className="font-bold text-foreground text-xs mt-0.5 truncate">{tx(room.type)}</p>
-                    <p className="text-[10px] text-muted-foreground font-mono">{fmtDateShort(params.checkIn)} → {fmtDateShort(params.checkOut)} ({nights}n)</p>
+                    <p className="text-[10px] text-muted-foreground font-mono mt-0.5">{fmtDateShort(params.checkIn)} → {fmtDateShort(params.checkOut)} ({nights}n)</p>
+                    <p className="text-[10px] text-muted-foreground mt-0.5">
+                      {params.adults} {params.adults === 1 ? tx("adulto") : tx("adultos")}
+                      {params.children > 0 ? ` · ${params.children} ${params.children === 1 ? tx("niño") : tx("niños")}` : ""} · 15:00 / 12:00
+                    </p>
                   </div>
                 </div>
 
-                <div className="p-2.5 bg-background border-t border-border space-y-0.5 text-xs font-mono">
+                <div className="p-3 bg-background border-t border-border space-y-1 text-xs font-mono">
                   <div className="flex justify-between text-muted-foreground">
-                    <span>Subtotal ({nights}n):</span>
+                    <span>{tx("Subtotal")} ({nights}n):</span>
                     <span>US${base.toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between text-muted-foreground">
-                    <span>{ivaPct}% IVA + 10% Serv.:</span>
+                    <span>{servicio > 0 ? `${ivaPct}% IVA + 10% Serv.:` : `${ivaPct}% IVA:`}</span>
                     <span>US${(iva + servicio).toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between text-muted-foreground">
-                    <span>Tasa Pernoctación (GAD Manta):</span>
+                    <span>{tx("Tasa Pernoctación (GAD Manta):")}</span>
                     <span>US${tasaPernoctacion.toFixed(2)}</span>
                   </div>
-                  <div className="flex justify-between pt-1 border-t border-border font-bold text-foreground">
-                    <span>TOTAL PAGADO:</span>
-                    <span className="text-amber-500">US${total.toFixed(2)}</span>
+                  <div className="flex justify-between pt-1.5 border-t border-border font-bold text-foreground">
+                    <span>{tx("TOTAL PAGADO:")}</span>
+                    <span className="text-amber-600">US${total.toFixed(2)}</span>
                   </div>
                 </div>
 
-                <div className="px-3 py-2 bg-muted/40 border-t border-border flex items-center justify-between">
+                <div className="booking-voucher-footer px-4 py-2.5 bg-muted/40 border-t border-border flex items-center justify-between">
                   <div>
                     <span className="text-[8px] uppercase font-bold text-muted-foreground block">{tx("Código de Reserva")}</span>
                     <span className="font-mono font-bold text-xs text-foreground">{resId}</span>
                   </div>
                   <div className="text-right">
                     <span className="text-[8px] uppercase font-bold text-muted-foreground block">{tx("PIN de Seguridad")}</span>
-                    <span className="font-mono font-bold text-xs text-amber-600 bg-amber-100 px-2 py-0.5 rounded">
+                    <span className="booking-voucher-pin font-mono font-bold text-xs text-amber-700 bg-amber-100 px-2.5 py-0.5 rounded inline-block mt-0.5">
                       PIN: {verifyCode}
                     </span>
                   </div>
                 </div>
               </div>
 
+              <p className="hidden print:block text-center text-[10px] text-slate-500 pt-1">
+                {tx("Presenta este voucher y tu documento de identidad en la recepción del hotel.")} · AlojaManta · Manta, Ecuador
+              </p>
+
+              {/* Botón de Mensajería Interna en el Portal (Huésped <-> Hotel) */}
+              {submittedReservation && (
+                <button
+                  type="button"
+                  data-print-ui
+                  onClick={() => {
+                    ensureReservationThread(submittedReservation);
+                    onClose();
+                    openGuestChatForReservation(submittedReservation, "normal");
+                  }}
+                  className="w-full py-2.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white border border-amber-500/40 shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all"
+                >
+                  <IconMessenger className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>{tx("Abrir chat en el portal con el hotel (Recepción / Admin)")}</span>
+                </button>
+              )}
+
               {/* Botón WhatsApp Directo */}
               <a
+                data-print-ui
                 href={buildWhatsAppUrl(hotel.phone, hotel.name, resId, form.name, params.checkIn, params.checkOut, room.type)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-full py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all"
               >
-                <span>📲</span>
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                </svg>
                 <span>{tx("Enviar Voucher y Coordinar Llegada por WhatsApp")}</span>
               </a>
 
-              <div className="flex gap-2 pt-1">
+              <div data-print-ui className="flex gap-2 pt-1">
                 <button
                   type="button"
                   onClick={onClose}
@@ -2985,7 +3054,7 @@ function BookingModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={handlePrintVoucher}
                   className="flex-1 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-sm cursor-pointer flex items-center justify-center gap-1.5 transition-all"
                 >
                   <span>⬇</span>
@@ -2998,7 +3067,7 @@ function BookingModal({
 
         {/* ─── STICKY BOTTOM ACTION BAR (Siempre visible, cero cuello de botella) ─── */}
         {step !== "invoice" && (
-          <div className="p-3 sm:p-4 bg-background border-t border-border flex items-center justify-between gap-3 shrink-0 shadow-lg">
+          <div data-print-ui className="p-3 sm:p-4 bg-background border-t border-border flex items-center justify-between gap-3 shrink-0 shadow-lg">
             <div>
               <span className="text-[9px] uppercase font-bold text-muted-foreground block">
                 {tx("Total a pagar")}:
@@ -3052,7 +3121,8 @@ function BookingModal({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -3066,7 +3136,12 @@ function HotelCard({ hotel, nights, onSelect }: { hotel: Hotel; nights: number; 
     <div className="rounded-2xl overflow-hidden border bg-card transition-all hover:shadow-lg cursor-pointer group" style={{ borderColor: "var(--border)" }} onClick={onSelect}>
       <div className="flex flex-col sm:flex-row">
         <div className="sm:w-64 flex-shrink-0 relative overflow-hidden" style={{ height: 200 }}>
-          <img src={hotel.image} alt={hotel.name} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" />
+          <img
+            src={hotel.image}
+            alt={hotel.name}
+            onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = FALLBACK_HOTEL_IMAGE; }}
+            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+          />
           <div className="absolute top-3 left-3 flex flex-wrap gap-1">
             {hotel.tags.slice(0, 2).map(t => <span key={t} className="text-[10px] font-bold px-2 py-1 rounded-full" style={{ background: "rgba(0,0,0,0.55)", color: "#ffffff" }}>{tx(t)}</span>)}
           </div>
@@ -3087,28 +3162,16 @@ function HotelCard({ hotel, nights, onSelect }: { hotel: Hotel; nights: number; 
               </div>
             </div>
             <p className="text-sm text-muted-foreground mt-1.5 leading-relaxed line-clamp-2">{txDesc(hotel.description)}</p>
-            <p className="text-xs mt-1 font-medium" style={{ color: "#059669" }}>📍 {tx(hotel.distance)}</p>
             {(() => {
               const d = getHotelDetailedDistances(hotel.lat, hotel.lng);
               return (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mt-2 py-1.5 px-2 rounded-xl bg-muted/40 border border-border/60 text-[10px]">
-                  <div className="flex items-center gap-1 text-foreground" title="Distancia al Centro Histórico y Plaza Cívica">
-                    <span>🏙️</span>
-                    <span className="truncate"><strong>Centro:</strong> {d.centro.label}</span>
-                  </div>
-                  <div className="flex items-center gap-1 text-foreground" title={d.playa.name}>
-                    <span>🏖️</span>
-                    <span className="truncate"><strong>Playa:</strong> {d.playa.label}</span>
-                  </div>
-                  <div className="flex items-center gap-1 text-foreground" title="Distancia al Mall del Pacífico">
-                    <span>🛍️</span>
-                    <span className="truncate"><strong>Mall:</strong> {d.mall.label}</span>
-                  </div>
-                  <div className="flex items-center gap-1 text-foreground" title="Distancia al Aeropuerto Internacional Eloy Alfaro">
-                    <span>✈️</span>
-                    <span className="truncate"><strong>Aerop. MEC:</strong> {d.aeropuerto.label}</span>
-                  </div>
-                </div>
+                <p className="text-[11px] text-muted-foreground mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                  <span>{tx("Playa")}: <strong className="font-medium text-foreground">{d.playa.label}</strong></span>
+                  <span>·</span>
+                  <span>{tx("Centro")}: <strong className="font-medium text-foreground">{d.centro.label}</strong></span>
+                  <span>·</span>
+                  <span>{tx("Aeropuerto")}: <strong className="font-medium text-foreground">{d.aeropuerto.label}</strong></span>
+                </p>
               );
             })()}
             <div className="flex flex-wrap gap-1 mt-2">
@@ -3308,17 +3371,21 @@ function HotelDetail({ hotel, params, onBack, onBook }: { hotel: Hotel; params: 
                   />
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${getRoomAvailability(hotel.id, room, params) <= 2 ? "bg-amber-50 text-amber-700 border border-amber-200" : "bg-emerald-50 text-emerald-700 border border-emerald-200"}`}>
-                        {getRoomAvailability(hotel.id, room, params) <= 2 ? tx("Últimas {n} habitaciones disponibles", { n: getRoomAvailability(hotel.id, room, params) }) : tx("{n} habitaciones disponibles", { n: getRoomAvailability(hotel.id, room, params) })}
+                      <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${room.stopSell ? "bg-red-50 text-red-700 border border-red-200" : getRoomAvailability(hotel.id, room, params) <= 2 ? "bg-amber-50 text-amber-700 border border-amber-200" : "bg-emerald-50 text-emerald-700 border border-emerald-200"}`}>
+                        {room.stopSell
+                          ? tx("Venta cerrada por el hotel (Stop Sell)")
+                          : getRoomAvailability(hotel.id, room, params) <= 2
+                          ? tx("Últimas {n} habitaciones disponibles", { n: getRoomAvailability(hotel.id, room, params) })
+                          : tx("{n} habitaciones disponibles", { n: getRoomAvailability(hotel.id, room, params) })}
                       </span>
                     </div>
                     <button
                       aria-label={tx("Reservar habitación: {room}", { room: room.type })}
-                      disabled={getRoomAvailability(hotel.id, room, params) <= 0}
+                      disabled={room.stopSell || getRoomAvailability(hotel.id, room, params) <= 0}
                       onClick={() => onBook(room)}
                       className="px-6 py-2.5 rounded-xl font-bold text-sm hover:opacity-90 active:scale-95 transition-all shadow-md disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer bg-gradient-to-r from-amber-500 to-amber-400 text-slate-950 hover:from-amber-400 hover:to-amber-300"
                     >
-                      {getRoomAvailability(hotel.id, room, params) <= 0 ? tx("Agotado") : tx("Reservar y Pagar →")}
+                      {room.stopSell ? tx("No disponible") : getRoomAvailability(hotel.id, room, params) <= 0 ? tx("Agotado") : tx("Reservar y Pagar →")}
                     </button>
                   </div>
                   <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 p-2.5 text-xs text-amber-900 flex items-center justify-between gap-2">
@@ -3363,13 +3430,13 @@ function ResultsView({ params, onChange, onSearch, onSelect }: { params: SearchP
 
   return (
     <div style={{ background: "var(--background)", minHeight: "100vh" }}>
-      <div className="sticky top-0 z-20 border-b shadow-sm" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
+      <div className="sticky top-[57px] z-20 border-b shadow-sm" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
         <div className="max-w-5xl mx-auto px-4 py-3">
           <SearchBar params={params} onChange={onChange} onSearch={onSearch} variant="sticky" />
         </div>
       </div>
       <div className="max-w-5xl mx-auto px-4 py-6 flex gap-5">
-        <aside className="w-56 flex-shrink-0 hidden lg:block space-y-4">
+        <aside className="w-56 flex-shrink-0 hidden lg:block space-y-4 sticky top-36 self-start">
           <div className="rounded-xl p-4 border bg-card" style={{ borderColor: "var(--border)" }}>
             <div className="flex items-center justify-between mb-3">
               <h4 className="font-bold text-foreground text-sm">{tx("Categoría")}</h4>
@@ -3429,7 +3496,7 @@ function ResultsView({ params, onChange, onSearch, onSelect }: { params: SearchP
               onChange={e => setParish(e.target.value)}
               className="w-full text-xs rounded-lg border p-2 bg-background border-border text-foreground focus:outline-none focus:ring-1 focus:ring-amber-500"
             >
-              <option value="all">{tx("Todas las parroquias (116)")}</option>
+              <option value="all">{tx("Todas las parroquias")} ({getPublicHotels().length})</option>
               {Array.from(new Set(getPublicHotels().map(h => h.parish).filter(Boolean))).sort().map(p => (
                 <option key={p} value={p}>{p} ({getPublicHotels().filter(h => h.parish === p).length})</option>
               ))}
@@ -3464,10 +3531,13 @@ function ResultsView({ params, onChange, onSearch, onSelect }: { params: SearchP
               {nights > 0 && <p className="text-xs text-muted-foreground">{nights} {nights > 1 ? tx("noches") : tx("noche")} · {params.adults} {params.adults > 1 ? tx("adultos") : tx("adulto")}</p>}
             </div>
             <div className="flex gap-1.5 text-xs items-center">
-              <button onClick={() => setShowResultsMap(true)} className="px-3 py-1.5 rounded-lg font-semibold border bg-card hover:bg-background transition-all" style={{ borderColor: "var(--border)", color: "#334155" }}>🗺️ {tx("Ver en mapa")}</button>
+              <button onClick={() => setShowResultsMap(true)} className="px-3 py-1.5 rounded-lg font-medium border bg-card hover:bg-muted text-foreground transition-colors flex items-center gap-1.5 cursor-pointer" style={{ borderColor: "var(--border)" }}>
+                <IconMap className="w-3.5 h-3.5 text-muted-foreground" />
+                <span>{tx("Ver en el mapa")}</span>
+              </button>
               <span className="text-muted-foreground self-center">{tx("Ordenar:")}</span>
               {[{ k: "rating" as const, l: tx("Valoración") }, { k: "price" as const, l: tx("Precio") }].map(s => (
-                <button key={s.k} onClick={() => setSortBy(s.k)} className="px-3 py-1.5 rounded-lg font-semibold border transition-all" style={{ background: sortBy === s.k ? "#f59e0b" : "var(--card)", color: sortBy === s.k ? "#0c1220" : "var(--muted-foreground)", borderColor: sortBy === s.k ? "#f59e0b" : "var(--border)" }}>{s.l}</button>
+                <button key={s.k} onClick={() => setSortBy(s.k)} className="px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer" style={{ background: sortBy === s.k ? "#f59e0b" : "var(--card)", color: sortBy === s.k ? "#0c1220" : "var(--muted-foreground)", borderColor: sortBy === s.k ? "#f59e0b" : "var(--border)" }}>{s.l}</button>
               ))}
             </div>
           </div>
@@ -3484,8 +3554,8 @@ function ResultsView({ params, onChange, onSearch, onSelect }: { params: SearchP
             {results.map(h => <HotelCard key={h.id} hotel={h} nights={nights} onSelect={() => onSelect(h)} />)}
             {results.length === 0 && (
               <div className="text-center py-16 rounded-2xl border bg-card" style={{ borderColor: "var(--border)" }}>
-                <p className="text-4xl mb-3">🏨</p>
                 <p className="font-semibold text-foreground">{tx("No encontramos alojamientos con estos filtros.")}</p>
+                <p className="text-xs text-muted-foreground mt-1">{tx("Prueba limpiando la zona o subiendo el precio máximo.")}</p>
               </div>
             )}
           </div>
@@ -3501,6 +3571,7 @@ function HomePage({
   params,
   onChange,
   onSearch,
+  onSelectHotel,
   theme: _theme,
   onToggleTheme: _onToggleTheme,
   onOpenConsult,
@@ -3510,6 +3581,7 @@ function HomePage({
   params: SearchParams;
   onChange: (p: SearchParams) => void;
   onSearch: () => void;
+  onSelectHotel: (h: Hotel) => void;
   theme?: "light" | "dark";
   onToggleTheme?: () => void;
   onOpenConsult?: () => void;
@@ -3518,148 +3590,119 @@ function HomePage({
 }) {
   const tx = useI18n();
   const [isHomeMapOpen, setIsHomeMapOpen] = useState(false);
+  const publicHotels = getPublicHotels();
+  const isBusinessFilter = params.destination.toLowerCase() === "aeropuerto";
 
   return (
     <div style={{ background: "var(--background)" }}>
-      <div className="relative overflow-hidden" style={{ minHeight: 460 }}>
-        {/* Atardecer Pacífico en Manta (Mockup Boceto) */}
-        <div className="absolute inset-0">
+      {/* Hero limpio y sobrio centrado en Manta */}
+      <div className="relative overflow-visible" style={{ minHeight: 400 }}>
+        <div className="absolute inset-0 overflow-hidden">
           <img
             src="https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=1600&h=800&fit=crop"
-            alt="Atardecer y Playas de Manta, Ecuador"
+            alt="Costa de Manta, Ecuador"
             className="w-full h-full object-cover object-center"
           />
+          <div className="absolute inset-0 bg-gradient-to-b from-slate-950/65 via-slate-950/55 to-slate-950/80" />
         </div>
-        {/* Degradado y brillo ámbar para contraste idéntico al boceto */}
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/75 to-slate-900/60" />
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{ background: "radial-gradient(circle at center, rgba(217, 119, 6, 0.22) 0%, transparent 70%)" }}
-        />
-        <div className="relative max-w-5xl mx-auto px-4 pt-12 sm:pt-16 pb-10 sm:pb-14 text-center">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-bold backdrop-blur-md mb-4 shadow-sm">
-            <span>🌅</span>
-            <span>{tx("Reserva directo con el anfitrión · Sin intermediarios")}</span>
+
+        <div className="relative max-w-5xl mx-auto px-4 pt-12 sm:pt-16 pb-10 sm:pb-14">
+          <div className="max-w-2xl mb-6 sm:mb-8">
+            <p className="text-xs font-medium tracking-wide text-white/80 mb-2">
+              {tx("Manta, Manabí · Reserva directa sin intermediarios")}
+            </p>
+            <h1 className="text-3xl sm:text-5xl font-bold text-white mb-3 leading-[1.1] tracking-tight" style={{ fontFamily: "DM Serif Display, serif" }}>
+              {tx("Alojamientos en Manta")}
+            </h1>
+            <p className="text-white/85 text-sm sm:text-base leading-relaxed">
+              {tx("Hoteles, hostales y hosterías en toda la ciudad. Reserva directo con el hotel, al mismo precio de recepción.")}
+            </p>
           </div>
-          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-white mb-3.5 leading-tight tracking-tight" style={{ fontFamily: "DM Serif Display, serif" }}>
-            {tx("Tu estancia perfecta en")}{" "}
-            <span className="italic font-serif text-transparent bg-clip-text bg-gradient-to-r from-amber-400 via-amber-200 to-amber-500">Manta</span>
-          </h1>
-          <p className="text-slate-200/95 text-sm sm:text-base mb-6 sm:mb-8 max-w-xl mx-auto leading-relaxed font-normal">
-            {tx("Ya sea que vengas a disfrutar de la")}{" "}
-            <strong className="text-white font-bold">{tx("playa")}</strong>, {tx("viajes por")}{" "}
-            <strong className="text-white font-bold">{tx("negocios cerca del aeropuerto")}</strong> {tx("o estés de paso")}{" "}
-            <strong className="text-white font-bold">{tx("junto al terminal terrestre")}</strong>. {tx("Encuentra tu hotel al mejor precio.")}
-          </p>
-          <div className="max-w-4xl mx-auto">
-            <SearchBar params={params} onChange={onChange} onSearch={onSearch} />
-            {/* Accesos directos por necesidad real (Idénticos al boceto) */}
-            <div className="flex items-center justify-center gap-2 flex-wrap pt-3.5 text-xs">
-              <span className="text-slate-300 text-[11px] font-medium">{tx("Accesos directos:")}</span>
-              <button
-                type="button"
-                onClick={() => { onChange({ ...params, destination: "Playa" }); onSearch(); }}
-                className="px-3.5 py-1 rounded-full bg-slate-900/90 hover:bg-slate-800 text-cyan-300 border border-cyan-500/40 font-medium transition-all hover:scale-105 cursor-pointer shadow-sm"
-              >
-                🏖️ {tx("Frente al Mar (Desde $35)")}
-              </button>
-              <button
-                type="button"
-                onClick={() => { onChange({ ...params, destination: "Aeropuerto" }); onSearch(); }}
-                className="px-3.5 py-1 rounded-full bg-slate-900/90 hover:bg-slate-800 text-indigo-300 border border-indigo-500/40 font-medium transition-all hover:scale-105 cursor-pointer shadow-sm"
-              >
-                ✈️ {tx("Cerca del Aeropuerto (≤ 5 min)")}
-              </button>
-              <button
-                type="button"
-                onClick={() => { onChange({ ...params, destination: "Terminal" }); onSearch(); }}
-                className="px-3.5 py-1 rounded-full bg-slate-900/90 hover:bg-slate-800 text-amber-300 border border-amber-500/40 font-medium transition-all hover:scale-105 cursor-pointer shadow-sm"
-              >
-                🚌 {tx("Cerca del Terminal Terrestre")}
-              </button>
-              <button
-                type="button"
-                onClick={() => { onChange({ ...params, destination: "Tarqui" }); onSearch(); }}
-                className="px-3.5 py-1 rounded-full bg-slate-900/90 hover:bg-slate-800 text-emerald-300 border border-emerald-500/40 font-medium transition-all hover:scale-105 cursor-pointer shadow-sm"
-              >
-                💰 {tx("Menos de $25 (Económicos)")}
-              </button>
-              <button
-                type="button"
-                onClick={() => { onChange({ ...params, destination: "Piscina" }); onSearch(); }}
-                className="px-3.5 py-1 rounded-full bg-slate-900/90 hover:bg-slate-800 text-purple-300 border border-purple-500/40 font-medium transition-all hover:scale-105 cursor-pointer shadow-sm"
-              >
-                🏊 {tx("Con Piscina")}
-              </button>
+
+          <SearchBar params={params} onChange={onChange} onSearch={onSearch} />
+
+          {/* Fila sobria debajo del buscador: Viajo por trabajo + accesos rápidos */}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-white/90">
+            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={isBusinessFilter}
+                onChange={e => onChange({ ...params, destination: e.target.checked ? "Aeropuerto" : "" })}
+                className="w-4 h-4 rounded accent-amber-500 cursor-pointer"
+              />
+              <span>{tx("Viajo por trabajo")}</span>
+            </label>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {[
+                { label: "Frente al mar", query: "Playa" },
+                { label: "Aeropuerto", query: "Aeropuerto" },
+                { label: "Terminal", query: "Terminal" },
+                { label: "Económicos", query: "Tarqui" },
+                { label: "Con piscina", query: "Piscina" },
+              ].map(chip => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  onClick={() => { onChange({ ...params, destination: chip.query }); onSearch(); }}
+                  className="px-3 py-1 rounded-full bg-white/12 hover:bg-white/22 text-white border border-white/20 font-medium transition-colors cursor-pointer"
+                >
+                  {tx(chip.label)}
+                </button>
+              ))}
             </div>
           </div>
         </div>
       </div>
-      <div className="border-b" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
-        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-6 overflow-x-auto whitespace-nowrap scrollbar-none">
-          {[tx("Pago digital seguro"), tx("Confirmación inmediata"), tx("Cancelación flexible"), tx("Tarifa directa sin comisiones ocultas"), tx("Atención local en Manta")].map(text => (
-            <div key={text} className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground shrink-0">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-              <span>{text}</span>
-            </div>
-          ))}
-        </div>
-      </div>
+
+      {/* Zonas de Manta + único botón de mapa */}
       <div className="max-w-5xl mx-auto px-4 py-10">
-        <div className="flex items-center justify-between mb-5 flex-wrap gap-2">
+        <div className="flex items-end justify-between mb-6 flex-wrap gap-3">
           <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-foreground" style={{ fontFamily: "DM Serif Display, serif" }}>{tx("Encuentra tu hotel según el plan de tu viaje")}</h2>
-            <p className="text-xs text-muted-foreground">{tx("Alojamientos agrupados por ubicación estratégica y propósito de viaje en Manta")}</p>
+            <h2 className="text-xl sm:text-2xl font-bold text-foreground" style={{ fontFamily: "DM Serif Display, serif" }}>
+              {tx("Explora por zona")}
+            </h2>
+            <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+              {tx("Elige el sector que mejor se acomode a tu viaje")} · {publicHotels.length} {tx("alojamientos")}
+            </p>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setIsHomeMapOpen(true)}
-              className="px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-md transition-all cursor-pointer hover:scale-105"
-            >
-              <span>🗺️</span>
-              <span>{tx("Ver Mapa con Precios Google Hotels")}</span>
-            </button>
-            <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-muted text-foreground">
-              {tx("116 Alojamientos")}
-            </span>
-          </div>
+          <button
+            type="button"
+            onClick={() => setIsHomeMapOpen(true)}
+            className="px-4 py-2 rounded-xl border border-border bg-card hover:bg-muted text-foreground font-medium text-xs sm:text-sm flex items-center gap-2 transition-colors cursor-pointer shadow-2xs"
+          >
+            <IconMap className="w-4 h-4 text-muted-foreground" />
+            <span>{tx("Ver en el mapa")}</span>
+          </button>
         </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-12">
           {[
             {
-              title: "Frente a la Playa & Atardeceres",
-              badge: "🏖️ Frente al Mar",
-              price: "Desde $35",
-              count: "42 Hoteles",
-              desc: "Despierta frente al Pacífico en Barbasquillo y Murciélago. Piscina y cocteles.",
+              title: "Barbasquillo y El Murciélago",
+              meta: "Desde $35/noche",
+              desc: "Frente al mar, malecón y restaurantes a pocos pasos.",
               img: "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=600&h=400&fit=crop",
               query: "Playa",
             },
             {
-              title: "Cerca al Aeropuerto Internacional (MEC)",
-              badge: "✈️ Conexión Aérea",
-              price: "Desde $18",
-              count: "21 Hoteles",
-              desc: "A 3-5 minutos del Aeropuerto Eloy Alfaro. Con wifi rápido y traslados ejecutivos.",
+              title: "Zona del Aeropuerto",
+              meta: "Desde $18/noche",
+              desc: "A menos de 5 minutos de la terminal aérea. Ideal para viajes de trabajo.",
               img: "https://images.unsplash.com/photo-1540541338287-41700207dee6?w=600&h=400&fit=crop",
               query: "Aeropuerto",
             },
             {
-              title: "Cerca al Terminal Terrestre & Económicos",
-              badge: "🚌 Terminal & Conectividad",
-              price: "Desde $16",
-              count: "28 Hoteles",
-              desc: "La mejor opción para viajeros de paso y mochileros en El Palmar y Tarqui.",
+              title: "Tarqui y Terminal",
+              meta: "Desde $16/noche",
+              desc: "Opciones prácticas y accesibles para estadías cortas o de paso.",
               img: "https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?w=600&h=400&fit=crop",
               query: "Terminal",
             },
             {
-              title: "Deportes Acuáticos & Kitesurf",
-              badge: "🏄 Surf & Kitesurf",
-              price: "Desde $28",
-              count: "11 Lodges",
-              desc: "Cabañas costeras con viento constante en Santa Marianita y olas de San Mateo.",
+              title: "Santa Marianita y San Mateo",
+              meta: "Desde $28/noche",
+              desc: "Playas abiertas, ambiente tranquilo, surf y kitesurf.",
               img: "https://images.unsplash.com/photo-1512918728675-ed5a9ecdebfd?w=600&h=400&fit=crop",
               query: "Santa Marianita",
             },
@@ -3668,168 +3711,131 @@ function HomePage({
               key={c.title}
               type="button"
               onClick={() => { onChange({ ...params, destination: c.query }); onSearch(); }}
-              className="relative rounded-2xl overflow-hidden text-left bg-card border border-border group hover:border-amber-400 hover:shadow-xl transition-all cursor-pointer flex flex-col justify-between"
+              className="rounded-xl overflow-hidden text-left bg-card border border-border group hover:border-foreground/30 hover:shadow-md transition-all cursor-pointer flex flex-col"
             >
-              <div className="relative h-40 w-full overflow-hidden">
-                <img src={c.img} alt={c.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
-                <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-slate-950/80 backdrop-blur-md text-amber-300 text-[10px] font-bold border border-amber-500/30">
-                  {c.badge}
-                </span>
-                <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-mono font-black shadow-xs">
-                  {c.price}
-                </span>
+              <div className="h-40 w-full overflow-hidden bg-muted">
+                <img src={c.img} alt={tx(c.title)} className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300" />
               </div>
-              <div className="p-3.5 space-y-1">
-                <h3 className="font-bold text-sm text-foreground group-hover:text-amber-600 transition-colors leading-snug">{c.title}</h3>
-                <p className="text-[11px] text-muted-foreground leading-tight">{c.desc}</p>
-                <p className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold pt-1">{c.count} disponibles</p>
+              <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
+                <div>
+                  <h3 className="font-semibold text-sm text-foreground leading-snug">{tx(c.title)}</h3>
+                  <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{tx(c.desc)}</p>
+                </div>
+                <p className="text-xs font-medium text-foreground">{tx(c.meta)}</p>
               </div>
             </button>
           ))}
         </div>
-        <h2 className="text-xl font-bold text-foreground mb-5" style={{ fontFamily: "DM Serif Display, serif" }}>{tx("Alojamientos Destacados de Manta")}</h2>
+
+        <h2 className="text-xl font-bold text-foreground mb-5" style={{ fontFamily: "DM Serif Display, serif" }}>
+          {tx("Alojamientos recomendados")}
+        </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-12">
-          {getPublicHotels().filter(h => h.rating >= 4.4).slice(0, 6).map(h => (
-            <button key={h.id} onClick={() => { onChange({ ...params, destination: h.city }); onSearch(); }} className="rounded-2xl overflow-hidden border bg-card text-left hover:shadow-lg group transition-all cursor-pointer" style={{ borderColor: "var(--border)" }}>
-              <div style={{ height: 160 }} className="overflow-hidden"><img src={h.image} alt={h.name} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" /></div>
-              <div className="p-3">
-                <div className="flex items-center justify-between mb-0.5"><StarsRow n={h.stars} /><span className="text-xs font-bold px-1.5 py-0.5 rounded" style={{ background: "#1e3a5f", color: "#93c5fd" }}>{h.rating}</span></div>
-                <p className="font-bold text-foreground text-sm group-hover:text-amber-600 transition-colors">{h.name}</p>
-                <p className="text-xs text-muted-foreground">{h.city}</p>
-                <div className="flex items-baseline gap-1 mt-2"><span className="font-bold" style={{ color: "#f59e0b" }}>{tx("desde")} {fmt(h.priceFrom)}</span><span className="text-xs text-muted-foreground">{tx("/ noche")}</span></div>
+          {publicHotels.filter(h => h.rating >= 4.4).slice(0, 6).map(h => (
+            <button key={h.id} onClick={() => onSelectHotel(h)} className="rounded-xl overflow-hidden border bg-card text-left hover:shadow-md group transition-all cursor-pointer" style={{ borderColor: "var(--border)" }}>
+              <div style={{ height: 168 }} className="overflow-hidden bg-muted">
+                <img
+                  src={h.image}
+                  alt={h.name}
+                  onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = FALLBACK_HOTEL_IMAGE; }}
+                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                />
+              </div>
+              <div className="p-3.5">
+                <div className="flex items-center justify-between mb-1">
+                  <StarsRow n={h.stars} />
+                  <span className="text-xs font-semibold px-1.5 py-0.5 rounded bg-slate-900 text-white">{h.rating}</span>
+                </div>
+                <p className="font-semibold text-foreground text-sm">{h.name}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">{h.city}</p>
+                <div className="flex items-baseline gap-1 mt-2.5">
+                  <span className="font-semibold text-foreground text-sm">{tx("desde")} {fmt(h.priceFrom)}</span>
+                  <span className="text-xs text-muted-foreground">{tx("/ noche")}</span>
+                </div>
               </div>
             </button>
           ))}
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t" style={{ borderColor: "var(--border)" }}>
           {[
-            [tx("Tarifa directa"), tx("Reserva directamente con el establecimiento sin recargos adicionales de intermediarios internacionales.")],
-            [tx("Alojamientos verificados"), tx("Establecimientos registrados y validados en el cantón Manta.")],
-            [tx("Aceptación manual del hotel"), tx("Consulta el estado de tu solicitud con su código. La aceptación no acredita el pago.")]
+            [tx("Tarifa directa"), tx("Reservas directo con el establecimiento, sin recargos de intermediarios.")],
+            [tx("Hoteles registrados en Manta"), tx("Opciones verificadas en las 7 parroquias del cantón.")],
+            [tx("Seguimiento claro"), tx("Consulta el estado de tu solicitud con tu código de reserva en cualquier momento.")]
           ].map(([title, desc]) => (
-            <div key={title} className="rounded-2xl p-5 border bg-card" style={{ borderColor: "var(--border)" }}>
-              <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-600 flex items-center justify-center font-bold text-xs mb-3">✓</div>
-              <h4 className="font-bold text-foreground mb-1 text-sm">{title}</h4>
+            <div key={title} className="py-4 pr-3">
+              <h4 className="font-semibold text-foreground mb-1 text-sm">{title}</h4>
               <p className="text-xs text-muted-foreground leading-relaxed">{desc}</p>
             </div>
           ))}
         </div>
       </div>
-      <footer className="portal-footer border-t mt-10">
+
+      <footer className="portal-footer border-t mt-8">
         <div className="max-w-5xl mx-auto px-4 py-10 flex flex-wrap gap-8 justify-between">
           <div className="max-w-xs space-y-2">
             <p className="font-bold footer-title text-xl" style={{ fontFamily: "DM Serif Display, serif" }}>AlojaManta</p>
-            <p className="text-xs footer-muted leading-relaxed">{tx("Plataforma oficial de reservas directas y comercialización para el cantón Manta, Manabí. Sin comisiones abusivas ni sobreprecios OTA.")}</p>
-            <div className="pt-1">
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
-                {tx("116 Alojamientos")}
-              </span>
-            </div>
+            <p className="text-xs footer-muted leading-relaxed">{tx("Reservas directas en hoteles, hostales y hosterías de Manta, Manabí.")}</p>
           </div>
           <div className="flex flex-wrap gap-10 text-xs footer-muted">
             <div className="space-y-2">
-              <p className="font-bold footer-title mb-2 uppercase tracking-wider text-[11px]">{tx("Sectores y Playas")}</p>
-              <button
-                type="button"
-                onClick={() => { onChange({ ...params, destination: "Manta - Barbasquillo" }); onSearch(); }}
-                className="hover:text-amber-400 footer-muted transition-colors text-left block cursor-pointer"
-              >
+              <p className="font-semibold footer-title mb-2 uppercase tracking-wider text-[11px]">{tx("Sectores y Playas")}</p>
+              <button type="button" onClick={() => { onChange({ ...params, destination: "Manta - Barbasquillo" }); onSearch(); }} className="hover:text-amber-400 footer-muted transition-colors text-left block cursor-pointer">
                 Barbasquillo & El Murciélago
               </button>
-              <button
-                type="button"
-                onClick={() => { onChange({ ...params, destination: "Manta - Tarqui" }); onSearch(); }}
-                className="hover:text-amber-400 footer-muted transition-colors text-left block cursor-pointer"
-              >
+              <button type="button" onClick={() => { onChange({ ...params, destination: "Manta - Tarqui" }); onSearch(); }} className="hover:text-amber-400 footer-muted transition-colors text-left block cursor-pointer">
                 Tarqui & Los Esteros
               </button>
-              <button
-                type="button"
-                onClick={() => { onChange({ ...params, destination: "Manta - Santa Marianita" }); onSearch(); }}
-                className="hover:text-amber-400 footer-muted transition-colors text-left block cursor-pointer"
-              >
+              <button type="button" onClick={() => { onChange({ ...params, destination: "Manta - Santa Marianita" }); onSearch(); }} className="hover:text-amber-400 footer-muted transition-colors text-left block cursor-pointer">
                 Santa Marianita & San Mateo
               </button>
-              <button
-                type="button"
-                onClick={() => { onChange({ ...params, destination: "Manta - San Lorenzo" }); onSearch(); }}
-                className="hover:text-amber-400 footer-muted transition-colors text-left block cursor-pointer"
-              >
+              <button type="button" onClick={() => { onChange({ ...params, destination: "Manta - San Lorenzo" }); onSearch(); }} className="hover:text-amber-400 footer-muted transition-colors text-left block cursor-pointer">
                 San Lorenzo & Reserva Pacoche
               </button>
             </div>
             <div className="space-y-2">
-              <p className="font-bold footer-title mb-2 uppercase tracking-wider text-[11px]">{tx("Ayuda & Información")}</p>
+              <p className="font-semibold footer-title mb-2 uppercase tracking-wider text-[11px]">{tx("Ayuda & Información")}</p>
               {onOpenAbout && (
-                <button
-                  type="button"
-                  onClick={onOpenAbout}
-                  className="hover:text-amber-400 footer-muted transition-colors text-left block cursor-pointer"
-                >
+                <button type="button" onClick={onOpenAbout} className="hover:text-amber-400 footer-muted transition-colors text-left block cursor-pointer">
                   {tx("Acerca de AlojaManta")}
                 </button>
               )}
               {onOpenConsult && (
-                <button
-                  type="button"
-                  onClick={onOpenConsult}
-                  className="hover:text-amber-400 footer-muted transition-colors text-left block cursor-pointer"
-                >
+                <button type="button" onClick={onOpenConsult} className="hover:text-amber-400 footer-muted transition-colors text-left block cursor-pointer">
                   {tx("Consultar mi reserva")}
                 </button>
               )}
               {onOpenLegal && (
-                <button
-                  type="button"
-                  onClick={onOpenLegal}
-                  className="hover:text-amber-400 footer-muted transition-colors text-left block cursor-pointer"
-                >
-                  {tx("Términos y Privacidad")}
+                <button type="button" onClick={onOpenLegal} className="hover:text-amber-400 footer-muted transition-colors text-left block cursor-pointer">
+                  {tx("Términos y privacidad")}
                 </button>
               )}
-              <a
-                href="https://wa.me/593998765432?text=Hola%2C%20requiero%20asistencia%20en%20AlojaManta"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:text-emerald-400 footer-muted transition-colors text-left flex items-center gap-1 cursor-pointer"
-              >
+              <a href="https://wa.me/593998765432?text=Hola%2C%20requiero%20asistencia%20en%20AlojaManta" target="_blank" rel="noopener noreferrer" className="hover:text-emerald-400 footer-muted transition-colors text-left flex items-center gap-1 cursor-pointer">
                 <span>WhatsApp: +593 99 876 5432</span>
               </a>
-              <a
-                href="tel:+59352628900"
-                className="hover:text-amber-400 footer-muted transition-colors text-left flex items-center gap-1 cursor-pointer"
-              >
-                <span>Central: +593 5 262 8900</span>
+              <a href="tel:+59352628900" className="hover:text-amber-400 footer-muted transition-colors text-left flex items-center gap-1 cursor-pointer">
+                <span>Tel: +593 5 262 8900</span>
               </a>
             </div>
           </div>
         </div>
         <div className="border-t py-4 px-4 max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] footer-muted" style={{ borderColor: "var(--footer-border)" }}>
-          <span>{tx("© 2026 AlojaManta · Red Oficial de Alojamientos del Cantón Manta · 116 Alojamientos")}</span>
+          <span>© 2026 AlojaManta · Manta, Manabí</span>
           <div className="flex items-center gap-4">
             {onOpenAbout && (
-              <button
-                type="button"
-                onClick={onOpenAbout}
-                className="footer-muted hover:text-amber-400 transition-colors cursor-pointer"
-              >
-                {tx("Acerca de la Plataforma")}
+              <button type="button" onClick={onOpenAbout} className="footer-muted hover:text-amber-400 transition-colors cursor-pointer">
+                {tx("Acerca de AlojaManta")}
               </button>
             )}
             {onOpenLegal && (
-              <button
-                type="button"
-                onClick={onOpenLegal}
-                className="footer-muted hover:text-amber-400 transition-colors cursor-pointer"
-              >
-                {tx("Comprobantes y Contacto")}
+              <button type="button" onClick={onOpenLegal} className="footer-muted hover:text-amber-400 transition-colors cursor-pointer">
+                {tx("Términos y privacidad")}
               </button>
             )}
           </div>
         </div>
       </footer>
 
-      {/* ─── Modal de Mapa Geográfico Real ─── */}
       <MantaMapModal
         isOpen={isHomeMapOpen}
         onClose={() => setIsHomeMapOpen(false)}
@@ -3837,7 +3843,7 @@ function HomePage({
           onChange({ ...params, destination: dest });
           onSearch();
         }}
-        hotels={getPublicHotels()}
+        hotels={publicHotels}
       />
     </div>
   );
@@ -3864,6 +3870,7 @@ export default function GuestPage({
 }) {
   const tx = useI18n();
   const lang = useLang();
+  useRoomCatalogRevision();
   const [view, setView] = useState<GuestView>("home");
   const [params, setParams] = useState<SearchParams>({
     destination: "",
@@ -3884,9 +3891,16 @@ export default function GuestPage({
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [accountInitialTab, setAccountInitialTab] = useState<"hub" | "reservations" | "personal" | "billing" | "payments" | "about">("hub");
 
-  // Reservas persistentes
+  // Reservas persistentes y configuración de IVA feriado
   const { reservations, syncError } = useReservationSnapshot();
   const [reservationError, setReservationError] = useState("");
+  const [ivaHolidayActive, setIvaHolidayActive] = useState(() => getIvaDecretoConfig().enabledGlobal);
+
+  useEffect(() => {
+    const sync = () => setIvaHolidayActive(getIvaDecretoConfig().enabledGlobal);
+    window.addEventListener("alojamanta-iva-change", sync);
+    return () => window.removeEventListener("alojamanta-iva-change", sync);
+  }, []);
 
   function handleCancelReservation(resId: string) {
     setReservationError("");
@@ -3900,19 +3914,25 @@ export default function GuestPage({
   const logoClickCount = useRef(0);
   const logoClickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [view]);
+
   function handleSearch() {
     setView("results");
     setSelectedHotel(null);
+    window.scrollTo({ top: 0, behavior: "instant" });
   }
   function handleSelectHotel(h: Hotel) {
     setSelectedHotel(h);
     setView("hotel");
-    window.scrollTo({ top: 0 });
+    window.scrollTo({ top: 0, behavior: "instant" });
   }
 
   function handleLogoClick() {
     setView("home");
     setSelectedHotel(null);
+    window.scrollTo({ top: 0, behavior: "instant" });
     logoClickCount.current += 1;
     if (logoClickTimer.current) clearTimeout(logoClickTimer.current);
     if (logoClickCount.current >= 5) {
@@ -3926,70 +3946,59 @@ export default function GuestPage({
   }
 
   return (
-    <div className="min-h-screen overflow-x-hidden w-full max-w-full" style={{ background: "var(--background)" }}>
+    <div className="min-h-screen overflow-x-clip w-full max-w-full" style={{ background: "var(--background)" }}>
       {syncError && <p role="alert" className="bg-card text-destructive p-3 text-sm">{tx(syncError)}</p>}
       {reservationError && <p role="alert" className="fixed bottom-4 left-4 right-4 z-[60] rounded-xl bg-red-100 p-4 text-sm text-red-800">{tx(reservationError)}</p>}
-      {/* Nav */}
-      <header className="sticky top-0 z-30 border-b shadow-xs" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
-        <div className="max-w-5xl mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2">
-          <button onClick={handleLogoClick} className="flex items-center gap-1.5 sm:gap-2 cursor-pointer shrink-0">
-            <span className="font-bold text-lg sm:text-xl" style={{ fontFamily: "DM Serif Display, serif", color: "var(--foreground)" }}>
+      {/* Nav limpio estilo editorial */}
+      <header className="sticky top-0 z-30 border-b" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
+        <div className="max-w-5xl mx-auto px-3 sm:px-4 py-3 flex items-center justify-between gap-3">
+          <button onClick={handleLogoClick} className="flex items-center gap-2 cursor-pointer shrink-0">
+            <span className="font-bold text-lg sm:text-xl tracking-tight" style={{ fontFamily: "DM Serif Display, serif", color: "var(--foreground)" }}>
               AlojaManta
-            </span>
-            <span className="hidden sm:inline-block text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
-              MANTA 2026
             </span>
           </button>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            {/* Switch Rápido IVA 15% / 8% (Tarifa Feriado SRI / Ley de Turismo) */}
-            {(() => {
-              const [ivaCfg, setIvaCfg] = useState(() => getIvaDecretoConfig());
-              useEffect(() => {
-                const sync = () => setIvaCfg(getIvaDecretoConfig());
-                window.addEventListener("alojamanta-iva-change", sync);
-                return () => window.removeEventListener("alojamanta-iva-change", sync);
-              }, []);
-
-              const is8 = ivaCfg.enabledGlobal;
-              return (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !is8;
-                    setIvaDecretoConfig({ enabledGlobal: next });
-                  }}
-                  className={`text-[11px] font-bold px-2.5 py-1 rounded-full border transition-all cursor-pointer flex items-center gap-1 shadow-2xs ${
-                    is8
-                      ? "bg-emerald-600 text-white border-emerald-700 shadow-sm ring-2 ring-emerald-500/20"
-                      : "bg-muted text-foreground border-border hover:bg-muted/80"
-                  }`}
-                  title="Conmutador SRI: Activar o desactivar tarifa reducida de IVA 8% por feriado turístico"
-                >
-                  <span>{is8 ? "🌴 IVA 8% Feriado" : "🏛️ IVA 15%"}</span>
-                  <span className={`text-[9px] px-1 py-0.2 rounded font-black ${is8 ? "bg-emerald-800 text-emerald-100" : "bg-card text-muted-foreground border border-border"}`}>
-                    {is8 ? "ACTIVO" : "NORMAL"}
-                  </span>
-                </button>
-              );
-            })()}
+          <div className="flex items-center gap-2 shrink-0">
+            {ivaHolidayActive && (
+              <span className="hidden md:inline-block text-[11px] font-medium px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                {tx("Feriado: IVA 8%")}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setLang(lang === "es" ? "en" : "es")}
+              className="px-2.5 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+              title={tx("Cambiar idioma")}
+              aria-label={tx("Cambiar idioma")}
+            >
+              {lang === "es" ? "EN" : "ES"}
+            </button>
+            {onToggleTheme && (
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                className="p-2 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                title={theme === "dark" ? tx("Modo claro") : tx("Modo oscuro")}
+                aria-label={tx("Cambiar tema")}
+              >
+                {theme === "dark" ? <IconSun className="w-4 h-4" /> : <IconMoon className="w-4 h-4" />}
+              </button>
+            )}
+            <GuestMessengerBarAndDock user={user} reservations={reservations} />
             {user ? (
               <div className="relative shrink-0">
                 <button
                   type="button"
                   onClick={() => setShowProfileMenu(prev => !prev)}
-                  className="flex items-center gap-2 p-1 pl-1.5 pr-2.5 rounded-full border border-border hover:border-amber-400 bg-card hover:bg-background transition-all cursor-pointer shadow-2xs"
+                  className="flex items-center gap-2 p-1 pl-1.5 pr-2.5 rounded-full border border-border hover:border-foreground/30 bg-card hover:bg-muted/60 transition-colors cursor-pointer"
                   title={tx("Menú de perfil y cuenta")}
                 >
-                  <span className="w-7 h-7 rounded-full bg-gradient-to-tr from-amber-500 to-amber-300 text-slate-950 text-xs flex items-center justify-center font-black shadow-2xs">
+                  <span className="w-7 h-7 rounded-full bg-amber-500 text-slate-950 text-xs flex items-center justify-center font-bold">
                     {user.name.charAt(0).toUpperCase()}
                   </span>
                   <div className="text-left hidden sm:block">
-                    <p className="text-xs font-bold text-foreground leading-tight truncate max-w-[110px]">
+                    <p className="text-xs font-semibold text-foreground leading-tight truncate max-w-[110px]">
                       {user.name.split(" ")[0]}
-                    </p>
-                    <p className="text-[9px] text-muted-foreground font-semibold leading-none">
-                      {tx("Mi cuenta")}
                     </p>
                   </div>
                   <span className="text-xs text-muted-foreground">▾</span>
@@ -4002,107 +4011,66 @@ export default function GuestPage({
                       onClick={() => setShowProfileMenu(false)}
                     />
                     <div
-                      className="absolute right-0 mt-2 w-72 rounded-2xl border bg-card shadow-2xl z-50 overflow-hidden divide-y divide-slate-100 animate-in fade-in zoom-in-95 duration-100"
+                      className="absolute right-0 mt-2 w-64 rounded-xl border bg-card shadow-xl z-50 overflow-hidden divide-y divide-border"
                       style={{ borderColor: "var(--border)" }}
                     >
-                      {/* Cabecera del usuario */}
-                      <div className="p-4 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-950 text-white">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-full bg-amber-400 text-slate-950 font-black text-base flex items-center justify-center shrink-0 shadow-md">
-                            {user.name.charAt(0).toUpperCase()}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="font-bold text-sm text-white truncate">{user.name}</p>
-                            <span className="inline-block text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 mt-0.5">
-                              {tx("Cuenta de Huésped")}
-                            </span>
-                            <p className="text-[11px] text-muted-foreground truncate mt-0.5">{user.email}</p>
-                          </div>
-                        </div>
+                      <div className="px-4 py-3 bg-muted/40">
+                        <p className="font-semibold text-sm text-foreground truncate">{user.name}</p>
+                        <p className="text-xs text-muted-foreground truncate mt-0.5">{user.email}</p>
                       </div>
 
-                      {/* Enlaces del Menú (100% Asociados) */}
-                      <div className="py-1.5 text-xs text-foreground font-medium">
+                      <div className="py-1 text-xs text-foreground">
                         <button
                           onClick={() => { setAccountInitialTab("hub"); setView("account"); setShowProfileMenu(false); }}
-                          className="w-full px-4 py-2.5 text-left hover:bg-background flex items-center gap-2.5 transition-colors cursor-pointer"
+                          className="w-full px-4 py-2.5 text-left hover:bg-muted/60 transition-colors cursor-pointer block"
                         >
-                          <span className="text-base">🏠</span>
-                          <div>
-                            <p className="font-semibold text-foreground">{tx("Centro de mi cuenta")}</p>
-                            <p className="text-[10px] text-muted-foreground">{tx("Panel general de perfil y servicios")}</p>
-                          </div>
+                          <p className="font-medium text-foreground">{tx("Mi cuenta")}</p>
                         </button>
 
                         <button
                           onClick={() => { setAccountInitialTab("reservations"); setView("account"); setShowProfileMenu(false); }}
-                          className="w-full px-4 py-2.5 text-left hover:bg-background flex items-center gap-2.5 transition-colors cursor-pointer"
+                          className="w-full px-4 py-2.5 text-left hover:bg-muted/60 transition-colors cursor-pointer block"
                         >
-                          <span className="text-base">🛎️</span>
-                          <div>
-                            <p className="font-semibold text-foreground">{tx("Mis Reservas y Viajes")}</p>
-                            <p className="text-[10px] text-muted-foreground">{tx("Ver vouchers y códigos de reserva")}</p>
-                          </div>
+                          <p className="font-medium text-foreground">{tx("Mis Reservas y Viajes")}</p>
                         </button>
 
                         <button
                           onClick={() => { setAccountInitialTab("personal"); setView("account"); setShowProfileMenu(false); }}
-                          className="w-full px-4 py-2.5 text-left hover:bg-background flex items-center gap-2.5 transition-colors cursor-pointer"
+                          className="w-full px-4 py-2.5 text-left hover:bg-muted/60 transition-colors cursor-pointer block"
                         >
-                          <span className="text-base">👤</span>
-                          <div>
-                            <p className="font-semibold text-foreground">{tx("Datos Personales del Huésped")}</p>
-                            <p className="text-[10px] text-muted-foreground">{tx("Cédula, contacto y preferencias de estadía")}</p>
-                          </div>
+                          <p className="font-medium text-foreground">{tx("Datos personales")}</p>
                         </button>
 
                         <button
                           onClick={() => { setAccountInitialTab("billing"); setView("account"); setShowProfileMenu(false); }}
-                          className="w-full px-4 py-2.5 text-left hover:bg-background flex items-center gap-2.5 transition-colors cursor-pointer"
+                          className="w-full px-4 py-2.5 text-left hover:bg-muted/60 transition-colors cursor-pointer block"
                         >
-                          <span className="text-base">🏛️</span>
-                          <div>
-                            <p className="font-semibold text-foreground">{tx("Datos de Comprobantes y Contacto")}</p>
-                            <p className="text-[10px] text-muted-foreground">{tx("Datos registrados para la reserva")}</p>
-                          </div>
+                          <p className="font-medium text-foreground">{tx("Datos para comprobantes")}</p>
                         </button>
 
                         <button
                           onClick={() => { setAccountInitialTab("payments"); setView("account"); setShowProfileMenu(false); }}
-                          className="w-full px-4 py-2.5 text-left hover:bg-background flex items-center gap-2.5 transition-colors cursor-pointer"
+                          className="w-full px-4 py-2.5 text-left hover:bg-muted/60 transition-colors cursor-pointer block"
                         >
-                          <span className="text-base">💳</span>
-                          <div>
-                            <p className="font-semibold text-foreground">{tx("Medios de Pago")}</p>
-                            <p className="text-[10px] text-muted-foreground">{tx("Consultar registros del hotel")}</p>
-                          </div>
-                        </button>
-
-                        <button
-                          onClick={() => { setAccountInitialTab("about"); setView("account"); setShowProfileMenu(false); }}
-                          className="w-full px-4 py-2.5 text-left hover:bg-background flex items-center gap-2.5 transition-colors cursor-pointer"
-                        >
-                          <span className="text-base">ℹ️</span>
-                          <div>
-                            <p className="font-semibold text-foreground">{tx("Acerca de AlojaManta")}</p>
-                            <p className="text-[10px] text-muted-foreground">{tx("Información del proyecto y reserva directa")}</p>
-                          </div>
+                          <p className="font-medium text-foreground">{tx("Pagos de mis reservas")}</p>
                         </button>
                       </div>
 
-                      {onAdminAccess && <button type="button"
-                        onClick={() => { setShowProfileMenu(false); onAdminAccess(); }}
-                        className="w-full px-4 py-3 text-left text-xs text-foreground hover:bg-secondary cursor-pointer">
-                        {tx(adminSessionActive ? "Volver al panel hotelero" : "Personal de Hotel / PMS")}
-                      </button>}
-                      {/* Cerrar Sesión */}
-                      <div className="p-2 bg-background">
+                      {onAdminAccess && adminSessionActive && (
+                        <button
+                          type="button"
+                          onClick={() => { setShowProfileMenu(false); onAdminAccess(); }}
+                          className="w-full px-4 py-2.5 text-left text-xs font-medium text-amber-600 dark:text-amber-400 hover:bg-muted/60 cursor-pointer block"
+                        >
+                          {tx("Volver al panel hotelero")}
+                        </button>
+                      )}
+                      <div className="p-1.5">
                         <button
                           onClick={() => { setShowProfileMenu(false); setView("home"); onLogout(); }}
-                          className="w-full px-3 py-2 rounded-xl text-left text-xs font-semibold text-red-600 hover:bg-red-50 hover:text-red-700 flex items-center gap-2 transition-colors cursor-pointer"
+                          className="w-full px-3 py-2 rounded-lg text-left text-xs font-medium text-red-600 hover:bg-red-500/10 transition-colors cursor-pointer"
                         >
-                          <span>🚪</span>
-                          <span>{tx("Cerrar sesión")}</span>
+                          {tx("Cerrar sesión")}
                         </button>
                       </div>
                     </div>
@@ -4110,14 +4078,23 @@ export default function GuestPage({
                 )}
               </div>
             ) : (
-              <button
-                onClick={() => setShowLoginModal(true)}
-                className="text-xs sm:text-sm font-bold px-3.5 sm:px-4 py-1.5 rounded-lg hover:opacity-90 transition-all cursor-pointer flex items-center gap-1.5 shadow-sm text-slate-950 bg-amber-500 hover:bg-amber-400 shrink-0"
-              >
-                <span>👤</span>
-                <span className="hidden sm:inline">{tx("Iniciar sesión")}</span>
-                <span className="sm:hidden text-xs font-semibold">{tx("Iniciar sesión")}</span>
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {onAdminAccess && adminSessionActive && (
+                  <button
+                    type="button"
+                    onClick={onAdminAccess}
+                    className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition-colors cursor-pointer shrink-0"
+                  >
+                    {tx("Volver al panel hotelero")}
+                  </button>
+                )}
+                <button
+                  onClick={() => setShowLoginModal(true)}
+                  className="text-xs sm:text-sm font-semibold px-3.5 sm:px-4 py-1.5 rounded-lg transition-colors cursor-pointer text-slate-950 bg-amber-500 hover:bg-amber-600 shrink-0"
+                >
+                  {tx("Iniciar sesión")}
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -4128,6 +4105,7 @@ export default function GuestPage({
           params={params}
           onChange={setParams}
           onSearch={handleSearch}
+          onSelectHotel={handleSelectHotel}
           theme={theme}
           onToggleTheme={onToggleTheme}
           onOpenConsult={() => setShowConsultModal(true)}
@@ -4209,36 +4187,6 @@ export default function GuestPage({
       {/* Modal Legal & Comprobantes y Contacto */}
       {showLegalModal && (
         <LegalModal onClose={() => setShowLegalModal(false)} />
-      )}
-
-      {/* Selector de idioma Español / English */}
-      <button
-        type="button"
-        onClick={() => setLang(lang === "es" ? "en" : "es")}
-        className="fixed bottom-5 left-5 z-40 h-11 px-3.5 rounded-full shadow-xl border flex items-center gap-1.5 text-xs font-bold transition-transform hover:scale-110 active:scale-90 cursor-pointer bg-card text-foreground border-slate-300 hover:bg-muted"
-        style={{ boxShadow: "0 10px 25px -5px rgba(0,0,0,0.25)" }}
-        title={tx("Cambiar idioma")}
-        aria-label={tx("Cambiar idioma")}
-      >
-        <span style={{ color: lang === "es" ? "#b45309" : "var(--muted-foreground)" }}>ES</span>
-        <span className="text-slate-300">|</span>
-        <span style={{ color: lang === "en" ? "#b45309" : "var(--muted-foreground)" }}>EN</span>
-      </button>
-
-      {/* Botón flotante para cambiar tema (Modo Claro / Modo Oscuro) */}
-      {onToggleTheme && (
-        <button
-          type="button"
-          onClick={onToggleTheme}
-          className="fixed bottom-5 right-5 z-40 w-11 h-11 rounded-full shadow-xl border flex items-center justify-center text-lg transition-transform hover:scale-110 active:scale-90 cursor-pointer bg-card text-foreground border-slate-300 hover:bg-muted"
-          style={{
-            boxShadow: "0 10px 25px -5px rgba(0,0,0,0.25)",
-          }}
-          title={theme === "dark" ? "Cambiar a Modo Claro" : "Cambiar a Modo Oscuro"}
-          aria-label="Alternar tema claro / oscuro"
-        >
-          <span>{theme === "dark" ? "☀️" : "🌙"}</span>
-        </button>
       )}
     </div>
   );

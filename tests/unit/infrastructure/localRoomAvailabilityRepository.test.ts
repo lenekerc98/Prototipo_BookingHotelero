@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createLocalRoomAvailabilityRepository } from './localRoomAvailabilityRepository'
+import { createLocalRoomAvailabilityRepository } from '../../../src/infrastructure/localRoomAvailabilityRepository'
 
 const availabilityKey = 'alojamanta_room_availability'
 let data: Map<string, string>

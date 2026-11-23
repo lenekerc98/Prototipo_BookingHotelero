@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { guestDirectory, hotelMetrics } from './operations'
-import type { MyReservation } from './types'
+import { guestDirectory, hotelMetrics } from '../../../../src/features/reservations/operations'
+import type { MyReservation } from '../../../../src/features/reservations/types'
 
 const booking: MyReservation = {
   id: 'RES-TEST', hotelId: 'a', hotel: 'Hotel de prueba', city: 'Manta', room: 'Doble',

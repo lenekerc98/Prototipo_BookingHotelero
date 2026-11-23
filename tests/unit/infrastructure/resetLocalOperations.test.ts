@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { APPLIED_RESET_KEY, OPERATIONS_BACKUP_KEY, applyApprovedLocalResetOnce, resetLocalOperations } from './resetLocalOperations'
+import { APPLIED_RESET_KEY, OPERATIONS_BACKUP_KEY, applyApprovedLocalResetOnce, resetLocalOperations } from '../../../src/infrastructure/resetLocalOperations'
 
 function storageFor(entries: Record<string, string>) {
   const data = new Map(Object.entries(entries))

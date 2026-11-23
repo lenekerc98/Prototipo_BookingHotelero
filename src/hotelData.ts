@@ -183,21 +183,47 @@ const BASE_HOTEL_COMMERCIAL_INFO: Record<string, HotelCommercialMeta> = {
 // Exportar ficha comercial dinámica para todos los establecimientos de Manta
 export const HOTEL_COMMERCIAL_INFO: Record<string, HotelCommercialMeta> = new Proxy(BASE_HOTEL_COMMERCIAL_INFO, {
   get(target, prop: string) {
+    try {
+      const savedRaw = localStorage.getItem("hoteldirekt.hotels.manta_116");
+      if (savedRaw) {
+        const savedHotels = JSON.parse(savedRaw) as Array<Record<string, unknown>>;
+        const found = Array.isArray(savedHotels) ? savedHotels.find(item => item.id === prop) : undefined;
+        if (found) {
+          const stars = Number(found.stars ?? 3);
+          const name = String(found.name ?? "Establecimiento");
+          return {
+            ruc: String(found.taxId ?? "1391789456001"),
+            razonSocial: String(found.razonSocial || `${name.toUpperCase()} OPERADORA TURISTICA C.A.`),
+            nombreComercial: name,
+            dirMatriz: String(found.address ?? "Manta, Manabí"),
+            dirSucursal: `${String(found.address ?? "Manta")}, Manta - Manabí`,
+            obligadoContabilidad: stars >= 3 ? "SÍ" : "NO",
+            regimen: stars >= 3 ? "CONTRIBUYENTE RÉGIMEN GENERAL" : "CONTRIBUYENTE RÉGIMEN RIMPE - EMPRENDEDOR",
+            estab: String(found.codigoSucursal ?? "001"),
+            ptoEmi: "001",
+            phone: String(found.phone ?? "+593 5 262 0000"),
+            email: String(found.email || `contacto@${prop.replace(/-/g, "")}.ec`),
+            city: String(found.city ?? "Manta, Ecuador"),
+            gravaServicio10: Boolean(found.gravaServicio10 ?? (stars >= 3)),
+          };
+        }
+      }
+    } catch { /* fallback to static catalog */ }
     if (prop in target) return target[prop];
     const h = MANTA_HOTELS.find(item => item.id === prop);
     if (h) {
       return {
         ruc: h.taxId || "1391789456001",
-        razonSocial: `${h.name.toUpperCase()} OPERADORA TURISTICA C.A.`,
+        razonSocial: h.razonSocial || h.owner || `${h.name.toUpperCase()} OPERADORA TURISTICA C.A.`,
         nombreComercial: h.name,
         dirMatriz: h.address,
         dirSucursal: `${h.address}, Manta - Manabí`,
         obligadoContabilidad: h.stars >= 3 ? "SÍ" : "NO",
         regimen: h.stars >= 3 ? "CONTRIBUYENTE RÉGIMEN GENERAL" : "CONTRIBUYENTE RÉGIMEN RIMPE - EMPRENDEDOR",
-        estab: "001",
+        estab: h.codigoSucursal || "001",
         ptoEmi: "001",
         phone: h.phone || "+593 5 262 0000",
-        email: `contacto@${h.id.replace(/-/g, "")}.ec`,
+        email: h.email || `contacto@${h.id.replace(/-/g, "")}.ec`,
         city: h.city,
         gravaServicio10: h.gravaServicio10 ?? (h.stars >= 3),
       };
@@ -205,10 +231,6 @@ export const HOTEL_COMMERCIAL_INFO: Record<string, HotelCommercialMeta> = new Pr
     return target["costa-sol"];
   }
 });
-
-// Alias para compatibilidad de importaciones
-export const HOTEL_SRI_INFO = HOTEL_COMMERCIAL_INFO;
-export const HOTEL__INFO = HOTEL_COMMERCIAL_INFO;
 
 const BASE_HOTEL_RATES: Record<string, HotelRatesConfig> = {
   "costa-sol": {
@@ -426,60 +448,79 @@ export const DEFAULT_HOTEL_RATES: Record<string, HotelRatesConfig> = new Proxy(B
   }
 });
 
-// ───  Clave de Acceso Generator ────────────────────────────────────────────
-// Format: 49 digits numeric
-// [Fecha: 8 ddmmaaaa][Tipo Comp: 2 (01)][RUC: 13][Ambiente: 1 (1 o 2)][Estab: 3][PtoEmi: 3][Secuencial: 9][Codigo Numerico: 8][Tipo Emision: 1][Digito Verificador: 1]
-export function generateSriAccessKey(
-  dateIso: string,
-  ruc: string,
-  estab: string,
-  ptoEmi: string,
-  secuencialNum: string | number
-): { accessKey: string; authNumber: string; authDate: string } {
-  const d = new Date(dateIso + "T12:00:00");
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const yyyy = String(d.getFullYear());
-  const dateStr = `${dd}${mm}${yyyy}`;
-  const cleanRuc = ruc.replace(/\D/g, "").padEnd(13, "0").slice(0, 13);
-  const cleanEstab = String(estab).replace(/\D/g, "").padStart(3, "0").slice(0, 3);
-  const cleanPto = String(ptoEmi).replace(/\D/g, "").padStart(3, "0").slice(0, 3);
-  const cleanSec = String(secuencialNum).replace(/\D/g, "").padStart(9, "0").slice(-9);
-
-  const partial = `${dateStr}01${cleanRuc}2${cleanEstab}${cleanPto}${cleanSec}123456781`;
-  
-  // Calculate modulo 11 check digit
-  let factor = 2;
-  let sum = 0;
-  for (let i = partial.length - 1; i >= 0; i--) {
-    sum += parseInt(partial[i], 10) * factor;
-    factor = factor === 7 ? 2 : factor + 1;
-  }
-  const mod = 11 - (sum % 11);
-  const verifier = mod === 11 ? 0 : mod === 10 ? 1 : mod;
-  const accessKey = `${partial}${verifier}`;
-
-  return {
-    accessKey,
-    authNumber: accessKey,
-    authDate: `${dd}/${mm}/${yyyy} 15:42:08`,
-  };
-}
-
-// ─── Format helper for Ecuador  Invoices ───────────────────────────────────
-export function fmtSriSecuencial(estab: string, ptoEmi: string, seq: string | number): string {
-  const cleanEstab = String(estab).replace(/\D/g, "").padStart(3, "0").slice(0, 3);
-  const cleanPto = String(ptoEmi).replace(/\D/g, "").padStart(3, "0").slice(0, 3);
-  const cleanSec = String(seq).replace(/\D/g, "").padStart(9, "0").slice(-9);
-  return `${cleanEstab}-${cleanPto}-${cleanSec}`;
-}
-
 export function fmtUsd(amount: number): string {
   return new Intl.NumberFormat("es-EC", {
     style: "currency",
     currency: "USD",
     minimumFractionDigits: 2,
   }).format(amount);
+}
+
+// ─── Cálculo de Convenio, Retención sobre Pago al Hotel y Mensualidad ────────
+export interface PlatformSettlementCalc {
+  inAgreement: boolean;
+  billingMode: "CONVENIO_SIN_COBRO" | "COMISION_POR_RESERVA" | "MENSUAL_POR_HABITACION" | "HIBRIDO";
+  commissionPercent: number;
+  retentionCommissionAmount: number;
+  netHotelAmount: number;
+  monthlyRoomRate: number;
+}
+
+export function calculatePlatformSettlement(
+  hotelId: string,
+  totalAmount: number,
+  referenceDate = new Date().toISOString().slice(0, 10),
+): PlatformSettlementCalc {
+  let billingMode: PlatformSettlementCalc["billingMode"] = "CONVENIO_SIN_COBRO";
+  let agreementEnd = "2027-05-01";
+  let agreementPct = 0;
+  let postAgreementPct = 10;
+  let monthlyRoomRate = 2.5;
+
+  try {
+    const raw = localStorage.getItem("hoteldirekt.hotels.manta_116");
+    if (raw) {
+      const list = JSON.parse(raw) as Array<Record<string, unknown>>;
+      const found = Array.isArray(list) ? list.find(item => item.id === hotelId) : undefined;
+      if (found) {
+        if (typeof found.modeloCobroPlataforma === "string") {
+          billingMode = found.modeloCobroPlataforma as PlatformSettlementCalc["billingMode"];
+        }
+        if (typeof found.fechaFinConvenio === "string" && found.fechaFinConvenio) {
+          agreementEnd = found.fechaFinConvenio;
+        }
+        if (typeof found.porcentajeComisionConvenio === "number") {
+          agreementPct = found.porcentajeComisionConvenio;
+        }
+        if (typeof found.porcentajeComisionPostConvenio === "number") {
+          postAgreementPct = found.porcentajeComisionPostConvenio;
+        }
+        if (typeof found.tarifaMensualPorHabitacion === "number") {
+          monthlyRoomRate = found.tarifaMensualPorHabitacion;
+        }
+      }
+    }
+  } catch { /* fallback defaults */ }
+
+  const inAgreement = billingMode === "CONVENIO_SIN_COBRO" || (agreementEnd >= referenceDate && agreementPct === 0);
+  const commissionPercent =
+    billingMode === "MENSUAL_POR_HABITACION"
+      ? 0
+      : inAgreement
+      ? agreementPct
+      : postAgreementPct;
+
+  const retentionCommissionAmount = Number(((totalAmount * commissionPercent) / 100).toFixed(2));
+  const netHotelAmount = Number(Math.max(0, totalAmount - retentionCommissionAmount).toFixed(2));
+
+  return {
+    inAgreement,
+    billingMode,
+    commissionPercent,
+    retentionCommissionAmount,
+    netHotelAmount,
+    monthlyRoomRate,
+  };
 }
 
 // ─── Initial Invoices & Payments per Hotel ────────────────────────────────────
@@ -988,6 +1029,21 @@ export interface AuditLogEntry {
   action: string;
   detail: string;
   ip: string;
+  result?: "EXITO" | "DENEGADO" | "ERROR";
+  emailAttempt?: string;
+}
+
+export interface ErrorLogEntry {
+  id: string;
+  timestamp: string;
+  user: string;
+  hotelId: string;
+  module: string;
+  severity: "WARN" | "ERROR" | "CRITICAL";
+  code: string;
+  message: string;
+  detail?: string;
+  resolved?: boolean;
 }
 
 const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
@@ -1069,6 +1125,8 @@ export interface AuditLogInput {
   detalle: string;
   hotelId?: string;
   hotelName?: string;
+  resultado?: "EXITO" | "DENEGADO" | "ERROR";
+  emailIntento?: string;
 }
 
 export function addAuditLog(entry: AuditLogInput): AuditLogEntry {
@@ -1083,14 +1141,62 @@ export function addAuditLog(entry: AuditLogInput): AuditLogEntry {
     module: entry.modulo,
     action: entry.accion,
     detail: entry.detalle,
-    ip: "Demo local",
+    ip: "127.0.0.1",
+    result: entry.resultado ?? "EXITO",
+    emailAttempt: entry.emailIntento,
   };
-  const updated = [newEntry, ...logs].slice(0, 100);
+  const updated = [newEntry, ...logs].slice(0, 200);
   try {
     localStorage.setItem("alojamanta.audit_logs", JSON.stringify(updated));
     window.dispatchEvent(new CustomEvent("alojamanta-audit-change", { detail: updated }));
   } catch {}
   return newEntry;
+}
+
+export function getErrorLogs(): ErrorLogEntry[] {
+  try {
+    const raw = localStorage.getItem("alojamanta.error_logs");
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return [];
+}
+
+export function addErrorLog(input: {
+  usuario: string;
+  hotelId?: string;
+  modulo: string;
+  severidad?: "WARN" | "ERROR" | "CRITICAL";
+  codigo: string;
+  mensaje: string;
+  detalle?: string;
+}): ErrorLogEntry {
+  const logs = getErrorLogs();
+  const entry: ErrorLogEntry = {
+    id: `ERR-${Date.now().toString().slice(-6)}`,
+    timestamp: new Date().toISOString().replace("T", " ").slice(0, 19),
+    user: input.usuario,
+    hotelId: input.hotelId ?? "GLOBAL",
+    module: input.modulo,
+    severity: input.severidad ?? "ERROR",
+    code: input.codigo,
+    message: input.mensaje,
+    detail: input.detalle,
+    resolved: false,
+  };
+  const updated = [entry, ...logs].slice(0, 100);
+  try {
+    localStorage.setItem("alojamanta.error_logs", JSON.stringify(updated));
+    window.dispatchEvent(new CustomEvent("alojamanta-error-change", { detail: updated }));
+  } catch {}
+  return entry;
+}
+
+export function resolveErrorLog(errorId: string) {
+  const updated = getErrorLogs().map(err => (err.id === errorId ? { ...err, resolved: true } : err));
+  try {
+    localStorage.setItem("alojamanta.error_logs", JSON.stringify(updated));
+    window.dispatchEvent(new CustomEvent("alojamanta-error-change", { detail: updated }));
+  } catch {}
 }
 
 // ─── Alerta Sonora para Nuevas Reservas Entrantes (RF-11) ─────────────────────

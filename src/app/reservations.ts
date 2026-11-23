@@ -3,8 +3,7 @@ import { createLocalGuestReservationRepository } from "../infrastructure/localGu
 import { createLocalRoomAvailabilityRepository } from "../infrastructure/localRoomAvailabilityRepository";
 import { createReservationWorkflow } from "../features/reservations/workflow";
 import type { AvailabilityRoom, ReservationStay } from "../features/reservations/types";
-import { MANTA_HOTELS } from "../mantaHotels";
-import { getRoomOffers, roomOffersKey } from "./roomCatalog";
+import { getHotelById, getRoomOffers, roomOffersKey } from "./roomCatalog";
 import { getArrivalTime } from "../infrastructure/localArrivalTimeRepository";
 
 export const guestReservationRepository = createLocalGuestReservationRepository();
@@ -23,7 +22,7 @@ export const reservationWorkflow = createReservationWorkflow({
   },
   onChange: () => window.dispatchEvent(new Event(RESERVATIONS_CHANGED_EVENT)),
   onLegacyCancel: reservation => {
-    const hotel = MANTA_HOTELS.find(item => item.id === reservation.hotelId);
+    const hotel = getHotelById(reservation.hotelId);
     const room = hotel?.rooms.find(item => item.type === reservation.room);
     if (hotel && room) availability.releaseRoomAvailability(hotel.id, room);
   },

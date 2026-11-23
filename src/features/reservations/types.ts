@@ -45,9 +45,27 @@ export interface MyReservation {
   payMethod?: string;
   guestDocumentType?: string;
   guestDocument?: string;
+  guestRazonSocial?: string;
+  guestProvince?: string;
   guestCity?: string;
   guestCountry?: string;
   guestAddress?: string;
+  travelPurpose?: string;
+  lopdpConsent?: boolean;
+  cardLast4?: string;
+  cardBrand?: string;
+  breakdown?: {
+    roomSubtotal: number;
+    extrasSubtotal: number;
+    ivaAmount: number;
+    ivaPercent: number;
+    service10Amount: number;
+    tasaPernoctacionAmount: number;
+    commissionPercent: number;
+    retentionCommissionAmount: number;
+    netHotelAmount: number;
+    inAgreement: boolean;
+  };
   receiptHistory?: HotelReceipt[];
   payment?: {
     amount: number;

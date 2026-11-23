@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { MyReservation } from '../features/reservations/types'
-import { GUEST_RESERVATIONS_KEY, readGuestReservationsRaw } from '../storage'
-import { createLocalGuestReservationRepository } from './localGuestReservationRepository'
-import { INITIAL_DEMO_RESERVATIONS, MANTA_HOTELS } from '../mantaHotels'
+import type { MyReservation } from '../../../src/features/reservations/types'
+import { GUEST_RESERVATIONS_KEY, readGuestReservationsRaw } from '../../../src/storage'
+import { createLocalGuestReservationRepository } from '../../../src/infrastructure/localGuestReservationRepository'
+import { INITIAL_DEMO_RESERVATIONS, MANTA_HOTELS } from '../../../src/mantaHotels'
 
 const legacyKey = 'hoteldirekt_guest_reservations'
 const reservation: MyReservation = {

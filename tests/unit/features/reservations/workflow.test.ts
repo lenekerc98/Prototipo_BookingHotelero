@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { countHeldRooms, createReservationWorkflow, stayNights } from './workflow'
-import { getPaymentLabel, getReservationStatus } from './status'
-import type { MyReservation, ReservationRequest } from './types'
+import { countHeldRooms, createReservationWorkflow, stayNights } from '../../../../src/features/reservations/workflow'
+import { getPaymentLabel, getReservationStatus } from '../../../../src/features/reservations/status'
+import type { MyReservation, ReservationRequest } from '../../../../src/features/reservations/types'
 
 const room = { id: 'doble', available: 1 }
 const request: ReservationRequest = {

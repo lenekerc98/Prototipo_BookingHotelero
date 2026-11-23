@@ -4,17 +4,22 @@ import { useGuestReservations, useReservationSnapshot } from "../../app/useGuest
 import { ArrivalTimeSettings } from "./ArrivalTimeSettings";
 import { RequestDeadline } from "./RequestDeadline";
 import { getRoomAvailability, reservationWorkflow, RESERVATIONS_CHANGED_EVENT } from "../../app/reservations";
-import { getRoomOffers, saveRoomOffers, useRoomCatalogRevision } from "../../app/roomCatalog";
-import { MANTA_HOTELS, type RoomOffer } from "../../mantaHotels";
-import { addAuditLog, getActiveIvaPercent } from "../../hotelData";
+import { getAllConfiguredHotels, getHotelById, getRoomOffers, notifyCatalogChanged, saveRoomOffers, useRoomCatalogRevision } from "../../app/roomCatalog";
+import { type RoomOffer } from "../../mantaHotels";
+import { addAuditLog, addErrorLog, getActiveIvaPercent } from "../../hotelData";
 import { resetLocalOperations } from "../../infrastructure/resetLocalOperations";
-import { guestDirectory, hotelMetrics, localDate } from "./operations";
+import { guestDirectory, hotelAnalytics, hotelMetrics, localDate } from "./operations";
 import { getPaymentLabel, getReservationStatus, reservationStatusLabels } from "./status";
 import { ReservationVoucherModal } from "./ReservationSummary";
 import { stayNights } from "./workflow";
 import { ReceptionModal } from "../payments/ReceptionModal";
 import { PaymentForm } from "../payments/ReceptionForms";
 import { currentHotelReceipt } from "../payments/receipts";
+import {
+  appendReservationSystemEvent,
+  ensureReservationThread,
+  OPEN_PANEL_CHAT_EVENT,
+} from "../messaging/messagingStore";
 
 const money = (value: number) => `US$${value.toFixed(2)}`;
 const button = "rounded-lg border border-border px-3 py-2 text-sm font-semibold hover:bg-secondary cursor-pointer disabled:opacity-50 disabled:cursor-default";
@@ -24,6 +29,15 @@ const errorMessage = (error: unknown) => error instanceof Error ? error.message 
 function Box({ children }: { children: ReactNode }) {
   return <section className="rounded-xl border border-border bg-card text-foreground p-4 space-y-3">{children}</section>;
 }
+function billingLabel(mode: string): string {
+  switch (mode) {
+    case "COMISION_POR_RESERVA": return tx("comisión por reserva");
+    case "MENSUAL_POR_HABITACION": return tx("pago mensual por habitación");
+    case "HIBRIDO": return tx("comisión + pago mensual");
+    default: return tx("convenio, sin costo");
+  }
+}
+
 function Title({ title, detail }: { title: string; detail?: string }) {
   return <div><h1 className="text-2xl text-foreground">{tx(title)}</h1>{detail && <p className="text-sm text-muted-foreground mt-1">{tx(detail)}</p>}</div>;
 }
@@ -48,7 +62,9 @@ export function ReservationsView({ hotelId, hotelName, operator, canManagePaymen
   function action(id: string, name: "accept" | "reject" | "validate") {
     try {
       const updated = reservationWorkflow[name](hotelId, id);
-      setFeedback(`${updated.id}: ${tx(reservationStatusLabels[getReservationStatus(updated)])}. ${tx(getPaymentLabel(updated))}.`);
+      const statusText = tx(reservationStatusLabels[getReservationStatus(updated)]);
+      setFeedback(`${updated.id}: ${statusText}. ${tx(getPaymentLabel(updated))}.`);
+      appendReservationSystemEvent(updated, `${hotelName} (${operator}) actualizó la reserva ${updated.id} a estado: ${statusText}.`);
       addAuditLog({ usuario: operator, rol: "Operador", modulo: "Reservas", accion: name, detalle: `${hotelId} · ${id}`, hotelId, hotelName });
     } catch (error) { setFeedback(errorMessage(error)); }
   }
@@ -82,6 +98,16 @@ export function ReservationsView({ hotelId, hotelName, operator, canManagePaymen
           {getReservationStatus(item) === "pending" && <><button className={button} onClick={() => action(item.id, "accept")}>{tx("Aceptar solicitud")}</button><button className={button} onClick={() => action(item.id, "reject")}>{tx("Rechazar solicitud")}</button></>}
           {getReservationStatus(item) === "confirmed" && <button className={button} title={tx("Validar reserva")} onClick={() => action(item.id, "validate")}>{tx("Validar")}</button>}
           <button className={button} onClick={() => setVoucherId(item.id)}>{tx("Voucher")}</button>
+          <button
+            type="button"
+            className={button}
+            onClick={() => {
+              const thread = ensureReservationThread(item);
+              window.dispatchEvent(new CustomEvent(OPEN_PANEL_CHAT_EVENT, { detail: { threadId: thread.id } }));
+            }}
+          >
+            {tx("Mensajes")}
+          </button>
           {canManagePayments && (getReservationStatus(item) === "validated" || item.payment) && <button className={button} onClick={() => setReceptionId(item.id)}>{tx(item.payment || item.paymentStatus === "paid" ? "Cobro y comprobante" : "Cobrar")}</button>}
         </div></td>
       </tr>)}</tbody></table></div>{rows.length === 0 && <p className="py-6 text-muted-foreground">{tx("No se encontraron reservas con ese filtro")}. {tx("Las solicitudes que ingreses aparecerán aquí.")}</p>}</Box>
@@ -92,7 +118,7 @@ export function ReservationsView({ hotelId, hotelName, operator, canManagePaymen
 }
 
 function NewReservation({ hotelId, onClose }: { hotelId: string; onClose: () => void }) {
-  const hotel = MANTA_HOTELS.find(item => item.id === hotelId);
+  const hotel = getHotelById(hotelId);
   const rooms = getRoomOffers(hotelId);
   const [roomId, setRoomId] = useState(rooms[0]?.id ?? "");
   const [name, setName] = useState("");
@@ -131,30 +157,123 @@ function NewReservation({ hotelId, onClose }: { hotelId: string; onClose: () => 
 export function RoomsView({ hotelId, onGoToGuestWeb, operator, canManagePayments = false }: { hotelId: string; onGoToGuestWeb?: () => void; operator: string; canManagePayments?: boolean }) {
   useRoomCatalogRevision();
   const reservations = useGuestReservations();
-  const hotel = MANTA_HOTELS.find(item => item.id === hotelId);
+  const hotel = getHotelById(hotelId);
   const rooms = getRoomOffers(hotelId);
   const [tab, setTab] = useState("reservations");
   const [checkIn, setCheckIn] = useState(localDate());
   const [checkOut, setCheckOut] = useState(localDate(new Date(Date.now() + 86400000)));
   const [editing, setEditing] = useState<RoomOffer | null>(null);
+  const [creatingRoom, setCreatingRoom] = useState<RoomOffer | null>(null);
   const [error, setError] = useState("");
+
+  function toggleStopSell(room: RoomOffer) {
+    try {
+      const updated = rooms.map(r => r.id === room.id ? { ...r, stopSell: !r.stopSell } : r);
+      saveRoomOffers(hotelId, updated, reservations);
+      notifyCatalogChanged();
+      addAuditLog({
+        usuario: operator,
+        rol: "Revenue / Admin Hotel",
+        modulo: "TARIFAS_CUPOS",
+        accion: !room.stopSell ? "ACTIVAR_STOP_SELL" : "REABRIR_VENTA_WEB",
+        detalle: `${room.type}: ${!room.stopSell ? "Cerrada a la venta (Stop Sell)" : "Venta web reabierta"}`,
+        hotelId,
+        hotelName: hotel?.name ?? hotelId,
+      });
+    } catch (caught) {
+      setError(errorMessage(caught));
+      addErrorLog({ usuario: operator, hotelId, modulo: "TARIFAS", codigo: "ROOM_STOP_SELL_ERR", mensaje: errorMessage(caught) });
+    }
+  }
+
   return <div className="space-y-5"><Title title="Tipos de Habitación & Cupos Disponibles" detail={hotel?.name} />
     <div className="flex flex-wrap gap-2"><button className={button} onClick={() => setTab("reservations")}>Habitaciones reservadas</button><button className={button} onClick={() => setTab("inventory")}>Inventario en venta web</button><button className={button} onClick={onGoToGuestWeb}>Ver vista pública del huésped</button></div>
     {tab === "reservations" ? <ReservationsView hotelId={hotelId} hotelName={hotel?.name ?? hotelId} operator={operator} canManagePayments={canManagePayments} /> : <>
-      <p className="text-sm text-muted-foreground">Capacidad de prueba configurable. Los cupos apartados se calculan con las solicitudes y reservas activas para las fechas elegidas; no representan habitaciones físicamente ocupadas.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground max-w-2xl">Capacidad configurable por tipo de habitación. Los cupos apartados se calculan con reservas activas; puedes activar Stop Sell para cerrar ventas temporales.</p>
+        <button
+          type="button"
+          className={button}
+          onClick={() => {
+            setError("");
+            setCreatingRoom({
+              id: `${hotelId}-hab-${Date.now().toString().slice(-4)}`,
+              type: "",
+              beds: "1 Cama Matrimonial Queen",
+              capacity: 2,
+              size: 24,
+              pricePerNight: 55,
+              image: hotel?.image || "https://images.unsplash.com/photo-1566665797739-1674de7a421a?w=600&h=380&fit=crop&auto=format",
+              amenities: ["WiFi", "A/C", "Baño privado"],
+              available: 3,
+              breakfastIncluded: false,
+              stopSell: false,
+            });
+          }}
+        >
+          + Añadir tipo de habitación
+        </button>
+      </div>
       <div className="flex flex-wrap gap-3"><Field label="Entrada para consultar cupos"><input className={input} type="date" value={checkIn} onChange={event => setCheckIn(event.target.value)} /></Field><Field label="Salida para consultar cupos"><input className={input} type="date" value={checkOut} min={checkIn} onChange={event => setCheckOut(event.target.value)} /></Field></div>
       {checkOut <= checkIn && <p role="alert">La salida debe ser posterior a la entrada.</p>}
       <div className="grid md:grid-cols-2 gap-4">{rooms.map(room => <Box key={room.id}>
-        <h2 className="text-lg">{room.type}</h2><p>{money(room.pricePerNight)} / noche · {room.capacity} personas</p>
-        <p>Cupo total configurado: {room.available}</p><p>Disponibles en estas fechas: {getRoomAvailability(hotelId, room, { checkIn, checkOut })}</p>
-        <button className={button} onClick={() => { setEditing({ ...room }); setError(""); }}>Editar inventario</button>
+        <div className="flex items-start justify-between gap-2">
+          <h2 className="text-lg">{room.type}</h2>
+          <span className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${room.stopSell ? "border-red-500/40 bg-red-500/10 text-red-500" : "border-emerald-500/40 bg-emerald-500/10 text-emerald-600"}`}>
+            {room.stopSell ? "Stop Sell (Cerrada)" : "Venta abierta"}
+          </span>
+        </div>
+        <p>{money(room.pricePerNight)} / noche · {room.capacity} personas · {room.beds}</p>
+        <p>Cupo total configurado: {room.available}</p><p>Disponibles en estas fechas: {room.stopSell ? 0 : getRoomAvailability(hotelId, room, { checkIn, checkOut })}</p>
+        <div className="flex flex-wrap gap-2">
+          <button className={button} onClick={() => { setEditing({ ...room }); setCreatingRoom(null); setError(""); }}>Editar inventario</button>
+          <button type="button" className={button} onClick={() => toggleStopSell(room)}>
+            {room.stopSell ? "Reabrir venta web" : "Cerrar venta (Stop Sell)"}
+          </button>
+        </div>
       </Box>)}</div>
-      {rooms.length === 0 && <Box>No hay tipos de habitación configurados para este establecimiento.</Box>}
-      {editing && <Box><form className="space-y-3" onSubmit={event => { event.preventDefault(); try { saveRoomOffers(hotelId, rooms.map(room => room.id === editing.id ? editing : room), reservations); setEditing(null); } catch (caught) { setError(errorMessage(caught)); } }}>
+      {rooms.length === 0 && <Box>No hay tipos de habitación configurados para este establecimiento. Usa &quot;+ Añadir tipo de habitación&quot; para publicar habitaciones en el portal.</Box>}
+      {creatingRoom && <Box><form className="space-y-3" onSubmit={event => {
+        event.preventDefault();
+        try {
+          saveRoomOffers(hotelId, [...rooms, creatingRoom], reservations);
+          notifyCatalogChanged();
+          addAuditLog({ usuario: operator, rol: "Revenue / Admin Hotel", modulo: "TARIFAS_CUPOS", accion: "ALTA_TIPO_HABITACION", detalle: `Nuevo tipo de habitación: ${creatingRoom.type} (${creatingRoom.available} cupos, US$${creatingRoom.pricePerNight}/noche)`, hotelId, hotelName: hotel?.name ?? hotelId });
+          setCreatingRoom(null);
+        } catch (caught) {
+          setError(errorMessage(caught));
+          addErrorLog({ usuario: operator, hotelId, modulo: "TARIFAS", codigo: "ROOM_CREATE_ERR", mensaje: errorMessage(caught) });
+        }
+      }}>
+        <h2 className="text-lg">Nuevo tipo de habitación</h2>
+        <div className="grid sm:grid-cols-2 gap-3">
+          <Field label="Nombre del tipo de habitación"><input className={input} placeholder="Ej: Suite Junior Vista al Mar" value={creatingRoom.type} onChange={event => setCreatingRoom({ ...creatingRoom, type: event.target.value })} required /></Field>
+          <Field label="Configuración de camas"><input className={input} placeholder="Ej: 1 Cama King Size" value={creatingRoom.beds} onChange={event => setCreatingRoom({ ...creatingRoom, beds: event.target.value })} required /></Field>
+          <Field label="Capacidad (personas)"><input type="number" min="1" step="1" className={input} value={creatingRoom.capacity} onChange={event => setCreatingRoom({ ...creatingRoom, capacity: Number(event.target.value) })} required /></Field>
+          <Field label="Cupo total web"><input type="number" min="0" step="1" className={input} value={creatingRoom.available} onChange={event => setCreatingRoom({ ...creatingRoom, available: Number(event.target.value) })} required /></Field>
+          <Field label="Precio por noche (USD)"><input type="number" min="1" step="0.01" className={input} value={creatingRoom.pricePerNight} onChange={event => setCreatingRoom({ ...creatingRoom, pricePerNight: Number(event.target.value) })} required /></Field>
+          <label className="flex items-center gap-2 text-sm pt-5"><input type="checkbox" checked={creatingRoom.breakfastIncluded ?? false} onChange={event => setCreatingRoom({ ...creatingRoom, breakfastIncluded: event.target.checked })} /><span>Incluye desayuno</span></label>
+        </div>
+        {error && <p role="alert">{error}</p>}<div className="flex gap-2"><button className={button}>Guardar habitación</button><button className={button} type="button" onClick={() => setCreatingRoom(null)}>Cancelar</button></div>
+      </form></Box>}
+      {editing && <Box><form className="space-y-3" onSubmit={event => {
+        event.preventDefault();
+        try {
+          saveRoomOffers(hotelId, rooms.map(room => room.id === editing.id ? editing : room), reservations);
+          notifyCatalogChanged();
+          setEditing(null);
+        } catch (caught) {
+          setError(errorMessage(caught));
+          addErrorLog({ usuario: operator, hotelId, modulo: "TARIFAS", codigo: "ROOM_EDIT_ERR", mensaje: errorMessage(caught) });
+        }
+      }}>
         <h2 className="text-lg">Editar inventario: {editing.type}</h2>
-        <Field label="Cupo total"><input type="number" min="0" step="1" className={input} value={editing.available} onChange={event => setEditing({ ...editing, available: Number(event.target.value) })} required /></Field>
-        <Field label="Precio por noche"><input type="number" min="0" step="0.01" className={input} value={editing.pricePerNight} onChange={event => setEditing({ ...editing, pricePerNight: Number(event.target.value), originalPrice: undefined })} required /></Field>
-        {error && <p role="alert">{error}</p>}<div className="flex gap-2"><button className={button}>Guardar inventario</button><button className={button} type="button" onClick={() => setEditing(null)}>Cancelar</button></div>
+        <div className="grid sm:grid-cols-2 gap-3">
+          <Field label="Cupo total"><input type="number" min="0" step="1" className={input} value={editing.available} onChange={event => setEditing({ ...editing, available: Number(event.target.value) })} required /></Field>
+          <Field label="Precio por noche"><input type="number" min="0" step="0.01" className={input} value={editing.pricePerNight} onChange={event => setEditing({ ...editing, pricePerNight: Number(event.target.value), originalPrice: undefined })} required /></Field>
+        </div>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editing.stopSell ?? false} onChange={event => setEditing({ ...editing, stopSell: event.target.checked })} /><span>{tx("Cerrar ventas temporalmente (Stop Sell)")}</span></label>
+        {error && <p role="alert">{error}</p>}<div className="flex gap-2"><button className={button}>{tx("Guardar inventario")}</button><button className={button} type="button" onClick={() => setEditing(null)}>{tx("Cancelar")}</button></div>
       </form></Box>}
     </>}
   </div>;
@@ -162,18 +281,26 @@ export function RoomsView({ hotelId, onGoToGuestWeb, operator, canManagePayments
 
 export function Dashboard({ hotelId, canReset = false }: { hotelId: string; canReset?: boolean }) {
   const reservations = useGuestReservations();
+  const hotel = getHotelById(hotelId);
   const metrics = hotelMetrics(reservations, hotelId);
+  const analytics = hotelAnalytics(reservations, hotelId, hotel);
   const [resetOpen, setResetOpen] = useState(false);
   const [confirmation, setConfirmation] = useState("");
   const [feedback, setFeedback] = useState("");
-  return <div className="space-y-5"><Title title="Panel de control" detail="Indicadores de las operaciones guardadas en este navegador y establecimiento." />
+  return <div className="space-y-5"><Title title="Panel de control" detail="Cómo va el hotel hoy." />
     <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3"><Stat label="Reservas registradas" value={metrics.reservations} /><Stat label="Solicitudes pendientes" value={metrics.pending} /><Stat label="Cobros registrados" value={money(metrics.totalCollected)} /><Stat label="Cupos apartados hoy" value={metrics.heldToday} /></div>
-    <Box><p>Llegadas confirmadas de hoy: {metrics.arrivals}</p><p>Importe pendiente de reservas activas: {money(metrics.outstanding)}</p><p className="text-sm text-muted-foreground">Aceptar o validar una reserva no registra un pago. Las solicitudes pendientes apartan cupo para sus fechas.</p></Box>
-    {canReset && <Box><h2 className="text-lg">Pruebas locales</h2><p className="text-sm">Puedes reiniciar reservas, fichas derivadas, vouchers, cobros e indicadores de todos los hoteles de este navegador. Se conserva el catálogo, el inventario configurado, los perfiles y los accesos.</p>
-      <button className={button} onClick={() => setResetOpen(true)}>Reiniciar operaciones de prueba</button>
-      {resetOpen && <form className="space-y-3" onSubmit={event => { event.preventDefault(); try { resetLocalOperations(); window.dispatchEvent(new Event(RESERVATIONS_CHANGED_EVENT)); window.dispatchEvent(new Event("alojamanta-audit-change")); setResetOpen(false); setConfirmation(""); setFeedback("Operaciones reiniciadas. Se guardó una copia local previa en este navegador."); } catch { setFeedback("No se pudo reiniciar. Revisa el almacenamiento del navegador."); } }}>
+    <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3">
+      <Stat label="Precio promedio por noche" value={money(analytics.adr)} />
+      <Stat label="Noches promedio por reserva" value={`${analytics.alos}`} />
+      <Stat label="Comisión descontada" value={money(analytics.retentionCommissionTotal)} />
+      <Stat label="Lo que recibe el hotel" value={money(analytics.netHotelTotal)} />
+    </div>
+    <Box><p>{tx("Llegadas confirmadas de hoy")}: {metrics.arrivals}</p><p>{tx("Importe pendiente de reservas activas")}: {money(metrics.outstanding)}</p><p>{tx("Forma de cobro")}: {billingLabel(analytics.billingMode)}{analytics.monthlyRoomFee > 0 ? ` · ${money(analytics.monthlyRoomFee)} ${tx("al mes")}` : ""}</p><p className="text-sm text-muted-foreground">{tx("Aceptar o validar una reserva no registra un pago. Las solicitudes pendientes apartan cupo para sus fechas.")}</p></Box>
+    {canReset && <Box><h2 className="text-lg">{tx("Pruebas locales")}</h2><p className="text-sm">{tx("Puedes reiniciar reservas, fichas derivadas, vouchers, cobros e indicadores de todos los hoteles de este navegador. Se conserva el catálogo, el inventario configurado, los perfiles y los accesos.")}</p>
+      <button className={button} onClick={() => setResetOpen(true)}>{tx("Reiniciar operaciones de prueba")}</button>
+      {resetOpen && <form className="space-y-3" onSubmit={event => { event.preventDefault(); try { resetLocalOperations(); window.dispatchEvent(new Event(RESERVATIONS_CHANGED_EVENT)); window.dispatchEvent(new Event("alojamanta-audit-change")); setResetOpen(false); setConfirmation(""); setFeedback(tx("Operaciones reiniciadas. Se guardó una copia local previa en este navegador.")); } catch { setFeedback(tx("No se pudo reiniciar. Revisa el almacenamiento del navegador.")); } }}>
         <Field label="Escribe BORRAR para confirmar el reinicio de todos los hoteles"><input className={input} value={confirmation} onChange={event => setConfirmation(event.target.value)} /></Field>
-        <button className={button} disabled={confirmation !== "BORRAR"}>Confirmar reinicio</button> <button type="button" className={button} onClick={() => setResetOpen(false)}>Cancelar</button>
+        <button className={button} disabled={confirmation !== "BORRAR"}>{tx("Confirmar reinicio")}</button> <button type="button" className={button} onClick={() => setResetOpen(false)}>{tx("Cancelar")}</button>
       </form>}{feedback && <p role="status">{feedback}</p>}
     </Box>}
   </div>;
@@ -239,15 +366,68 @@ export function PaymentsView({ hotelId, operator }: { hotelId: string; operator:
 }
 
 export function RevenueView({ hotelId }: { hotelId: string }) {
-  const rows = useGuestReservations().filter(item => item.hotelId === hotelId);
+  const allReservations = useGuestReservations();
+  const rows = allReservations.filter(item => item.hotelId === hotelId);
+  const allHotels = getAllConfiguredHotels();
+  const hotel = allHotels.find(h => h.id === hotelId);
   const metrics = hotelMetrics(rows, hotelId);
+  const analytics = hotelAnalytics(allReservations, hotelId, hotel, allHotels);
   const months = new Map<string, number>();
   for (const row of rows) if (row.payment) { const month = row.payment.recordedAt.slice(0, 7); months.set(month, (months.get(month) ?? 0) + row.payment.amount); }
   const max = Math.max(1, ...months.values());
-  return <div className="space-y-5"><Title title="Métricas del hotel" detail="Cobros por fecha de registro. Los importes de reservas pendientes no se cuentan como ingresos." />
-    <div className="grid sm:grid-cols-3 gap-3"><Stat label="Reservas registradas" value={metrics.reservations} /><Stat label="Cobros registrados" value={money(metrics.totalCollected)} /><Stat label="Cobros del mes" value={money(metrics.monthCollected)} /></div>
-    <Box><h2 className="text-lg">Cobros por mes</h2>{months.size === 0 && <p>No hay cobros para graficar.</p>}
-      {[...months].sort(([a], [b]) => a.localeCompare(b)).map(([month, amount]) => <div key={month}><div className="flex justify-between text-sm"><span>{month}</span><span>{money(amount)}</span></div><div className="h-3 rounded bg-secondary mt-1"><div className="h-3 rounded bg-primary" style={{ width: `${amount / max * 100}%` }} /></div></div>)}
+  return <div className="space-y-5"><Title title="Ingresos" detail="Cuánto se ha vendido, cuánto se descuenta y de dónde vienen los huéspedes." />
+    <div className="grid sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <Stat label="Reservas registradas" value={metrics.reservations} />
+      <Stat label="Cobros registrados" value={money(metrics.totalCollected)} />
+      <Stat label="Cobros del mes" value={money(metrics.monthCollected)} />
+      <Stat label="Promedio por noche" value={money(analytics.adr)} />
+      <Stat label="Reservan con" value={`${analytics.leadTimeAvg} ${tx("días de anticipación")}`} />
+      <Stat label="Comisión" value={money(analytics.retentionCommissionTotal)} />
+    </div>
+    <div className="grid md:grid-cols-2 gap-4">
+      <Box>
+        <h2 className="text-lg">{tx("Pago al hotel")}</h2>
+        <div className="space-y-1.5 text-sm">
+          <p><strong>{tx("Forma de cobro")}:</strong> {billingLabel(analytics.billingMode)}</p>
+          <p><strong>{tx("Total vendido")}:</strong> {money(analytics.grossAmount)}</p>
+          <p><strong>{tx("Menos comisión")}:</strong> {money(analytics.retentionCommissionTotal)}</p>
+          <p><strong>{tx("Le pagamos al hotel")}:</strong> {money(analytics.netHotelTotal)}</p>
+          <p><strong>{tx("Tasa municipal cobrada")}:</strong> {money(analytics.tasaPernoctacionTotal)}</p>
+          <p><strong>{tx("Pago mensual")}:</strong> {analytics.monthlyRoomFee > 0 ? `${money(analytics.monthlyRoomFee)} ${tx("al mes")}` : tx("No paga (está en convenio)")}</p>
+        </div>
+      </Box>
+      <Box>
+        <h2 className="text-lg">{tx("Cobros por mes")}</h2>
+        {months.size === 0 && <p className="text-sm text-muted-foreground">{tx("Todavía no hay cobros.")}</p>}
+        {[...months].sort(([a], [b]) => a.localeCompare(b)).map(([month, amount]) => <div key={month}><div className="flex justify-between text-sm"><span>{month}</span><span>{money(amount)}</span></div><div className="h-3 rounded bg-secondary mt-1"><div className="h-3 rounded bg-primary" style={{ width: `${amount / max * 100}%` }} /></div></div>)}
+      </Box>
+    </div>
+    <div className="grid md:grid-cols-2 gap-4">
+      <Box>
+        <h2 className="text-lg">{tx("De dónde vienen")}</h2>
+        {analytics.demographics.length === 0 ? <p className="text-sm text-muted-foreground">{tx("Aún no hay reservas.")}</p> : (
+          <div className="space-y-2 text-sm">
+            {analytics.demographics.map(d => <div key={d.label} className="flex justify-between border-b border-border pb-1"><span>{tx(d.label)} ({d.count})</span><span className="font-mono">{money(d.total)}</span></div>)}
+          </div>
+        )}
+      </Box>
+      <Box>
+        <h2 className="text-lg">{tx("Por qué viajan")}</h2>
+        {analytics.travelPurposes.length === 0 ? <p className="text-sm text-muted-foreground">{tx("Aún no hay datos.")}</p> : (
+          <div className="space-y-2 text-sm">
+            {analytics.travelPurposes.map(p => <div key={p.label} className="flex justify-between border-b border-border pb-1"><span>{tx(p.label)} ({p.count})</span><span className="font-mono">{money(p.total)}</span></div>)}
+          </div>
+        )}
+      </Box>
+    </div>
+    <Box>
+      <h2 className="text-lg">{tx("Por parroquia")}</h2>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm text-left">
+          <thead><tr>{["Parroquia", "Hoteles", "Reservas", "Vendido"].map(h => <th key={h} className="p-2 border-b border-border">{tx(h)}</th>)}</tr></thead>
+          <tbody>{analytics.parishDemand.map(row => <tr key={row.parish} className="border-b border-border"><td className="p-2 font-medium">{row.parish}</td><td className="p-2">{row.hotels}</td><td className="p-2">{row.reservations}</td><td className="p-2 font-mono">{money(row.revenue)}</td></tr>)}</tbody>
+        </table>
+      </div>
     </Box>
   </div>;
 }

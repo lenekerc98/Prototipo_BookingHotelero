@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createRoomAvailabilityService } from './availability'
-import type { RoomAvailabilityRepository } from './repositories'
+import { createRoomAvailabilityService } from '../../../../src/features/reservations/availability'
+import type { RoomAvailabilityRepository } from '../../../../src/features/reservations/repositories'
 
 const room = { id: 'doble', available: 3 }
 

@@ -29,5 +29,5 @@ export function useArrivalPolicy(hotelId: string, checkIn: string) {
       document.removeEventListener("visibilitychange", update);
     };
   });
-  return { arrivalTime, ...eligibility };
+  return { ...eligibility, arrivalTime };
 }

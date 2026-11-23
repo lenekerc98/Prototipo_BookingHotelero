@@ -154,7 +154,7 @@ export default function LegalModal({ onClose, initialTab = "terms", onAcceptBoth
                 </h5>
                 <p className="text-[12px] text-muted-foreground">
                   {tx(
-                    "Los datos recabados (nombres, correo electrónico, teléfono, número de cédula o pasaporte y preferencias de viaje) son tratados exclusivamente para: (a) procesar la reserva hotelera y emitir el voucher oficial; (b) transmitir la ficha de registro al establecimiento hotelero seleccionado; (c) dar cumplimiento a obligaciones tributarias del SRI; y (d) enviar notificaciones del estado de su estancia."
+                    "Los datos recabados (nombres, correo electrónico, teléfono, número de cédula o pasaporte y preferencias de viaje) son tratados exclusivamente para: (a) procesar la reserva hotelera y emitir el voucher oficial; (b) transmitir la ficha de registro al establecimiento hotelero seleccionado; (c) emitir el comprobante comercial y registro del huésped por parte del hotel; y (d) enviar notificaciones del estado de su estancia."
                   )}
                 </p>
               </div>
@@ -225,7 +225,7 @@ export default function LegalModal({ onClose, initialTab = "terms", onAcceptBoth
                 }}
                 className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl cursor-pointer transition-colors shadow-xs"
               >
-                {tx("Aceptar Términos y LOPDP")}
+                {tx("Acepto")}
               </button>
             )}
             <button

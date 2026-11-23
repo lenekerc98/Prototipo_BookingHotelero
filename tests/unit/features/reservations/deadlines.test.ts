@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ATTENTION_TARGET_MS, portalRequestEligibility, RESPONSE_WINDOW_MS, responseDeadline } from './deadlines'
-import { canCancelReservation, getReservationStatus } from './status'
-import { countHeldRooms, createReservationWorkflow } from './workflow'
-import { hotelMetrics } from './operations'
-import type { MyReservation, ReservationRequest } from './types'
+import { ATTENTION_TARGET_MS, portalRequestEligibility, RESPONSE_WINDOW_MS, responseDeadline } from '../../../../src/features/reservations/deadlines'
+import { canCancelReservation, getReservationStatus } from '../../../../src/features/reservations/status'
+import { countHeldRooms, createReservationWorkflow } from '../../../../src/features/reservations/workflow'
+import { hotelMetrics } from '../../../../src/features/reservations/operations'
+import type { MyReservation, ReservationRequest } from '../../../../src/features/reservations/types'
 
 const createdAt = '2026-11-16T19:00:00.000Z'
 const created = Date.parse(createdAt)
