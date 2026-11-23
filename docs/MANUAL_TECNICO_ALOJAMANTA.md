@@ -1,193 +1,195 @@
-# MANUAL TÉCNICO DEL SISTEMA — PLATAFORMA ALOJAMANTA
-## Arquitectura de Software, Modelo de Base de Datos Relacional, Metodología de Pagos y Guía de Despliegue Técnico
+# MANUAL TÉCNICO DEL PROTOTIPO — ALOJAMANTA
+## Estructura de Componentes, Ejecución Local, Despliegue en GitHub Pages y Carga de Base de Datos Inicial
 
 ---
 
-### 1. FICHA TÉCNICA Y ALCANCE DEL DOCUMENTO
+### 1. Alcance de este Manual Técnico
 
-| Atributo | Especificación Técnica |
+Este manual técnico documenta exactamente lo que se encuentra construido y operativo en esta fase del proyecto **AlojaManta**: el **prototipo web navegable** (portal de huéspedes, mapa interactivo de Manta, panel administrativo cantonal y panel operativo para hoteles), su **código fuente en React + TypeScript**, la forma en que está **publicado en línea mediante GitHub Pages** y el procedimiento para desplegar la **base de datos inicial en Supabase / PostgreSQL**.
+
+Es importante aclarar que, como el backend definitivo en Python (FastAPI) y el dominio propio en producción corresponden a la siguiente etapa de desarrollo (detallada en el *Documento de Arquitectura del Sistema*, Entregable 2), el prototipo actual funciona íntegramente del lado del cliente y persiste las pruebas de reservas, mensajes y cambios de hoteles en el almacenamiento local del navegador (`localStorage`). Aun así, el código ya está separado en repositorios e interfaces limpias (`src/infrastructure/`) para que luego solo se reemplacen las llamadas locales por peticiones HTTP hacia la API en Python sin tener que rehacer las pantallas.
+
+| Dato del Proyecto | Referencia Actual |
 | :--- | :--- |
-| **Nombre del Sistema** | **AlojaManta** — Plataforma Centralizada de Reservas Hoteleras, Gestión Operativa (PMS) e Inteligencia Turística del Cantón Manta |
-| **Código del Documento** | `MT-ALOJAMANTA-V1.0` |
-| **Alcance del Manual** | Especificación técnica integral del **Prototipo Funcional Ejecutable (Frontend SPA)**, **Esquema Físico de Base de Datos Relacional (PostgreSQL 16)** y **Arquitectura Objetivo de Producción (Backend, Pasarela de Pagos y DevOps)** |
-| **Estándares de Referencia** | ISO/IEC/IEEE 12207 (Ciclo de Vida del Software), IEEE 1016 (Diseño de Software), OWASP ASVS v4.0, Ley Orgánica de Protección de Datos Personales (LOPDP) |
-| **Catastro Oficial Integrado** | **116 Establecimientos de Alojamiento** y **111 Empresas Propietarias (RUC)** de las 7 parroquias de Manta (Cruce oficial Catastro Turístico 2025–2026, 0 % datos ficticios) |
+| **Nombre de la aplicación** | AlojaManta — Prototipo del Sistema de Reservas Hoteleras del Cantón Manta |
+| **Enlace de demostración en línea** | https://lenekerc98.github.io/Prototipo_BookingHotelero/ |
+| **Repositorio en GitHub** | https://github.com/lenekerc98/Prototipo_BookingHotelero.git (rama principal `main`) |
+| **Script de Base de Datos Inicial** | `8.schema_database_alojamanta_postgresql.sql` / `schema_database_alojamanta_postgresql.sql` (27 tablas con `hotel_metodo_pago`, 345 columnas, 46 FKs, 6 vistas BI, 111 empresas RUC y 116 hoteles reales) |
+| **Stack del Prototipo Actual** | React 19, TypeScript 5.7, Vite 8, Tailwind CSS v4, Leaflet 1.9.4, Vitest y Playwright |
 
 ---
 
-### 2. REQUISITOS TÉCNICOS DE HARDWARE Y SOFTWARE
+### 2. Requerimientos Técnicos para Levantar el Prototipo
 
-#### 2.1. Requisitos de Servidor (Entorno de Producción / Cloud VPS)
+Para abrir, modificar o compilar el prototipo en cualquier computadora local solo se necesita tener instalado lo siguiente:
 
-| Componente | Requisito Mínimo (Despliegue Inicial) | Requisito Recomendado (Alta Demanda / Feriados) |
+| Herramienta / Requisito | Versión Requerida | Para qué se utiliza |
 | :--- | :--- | :--- |
-| **Procesador (vCPU)** | 4 vCPU x86_64 / ARM64 (2.5 GHz+) | 8 vCPU dedicados con balanceo de carga |
-| **Memoria RAM** | 8 GB DDR4/DDR5 | 16 GB – 32 GB DDR5 (App + PostgreSQL + Redis) |
-| **Almacenamiento** | 120 GB SSD NVMe (RAID-1 / Snapshots diarios) | 250 GB SSD NVMe + Object Storage S3/R2 para fotos y comprobantes |
-| **Sistema Operativo** | Ubuntu Server 24.04 LTS / Debian 12 (64 bits) | Ubuntu Server 24.04 LTS con Kernel endurecido y Docker Engine |
-| **Conectividad y Red** | 1 Gbps simétrico, IPv4/IPv6 estática, Firewall L4/L7 | CDN Global (Cloudflare) + WAF + Certificados TLS 1.3 (Let's Encrypt) |
+| **Node.js** | **v22 LTS** (`>= 22.12.0` y `< 23`, definido en `package.json`) | Entorno de ejecución para instalar dependencias y levantar Vite. |
+| **npm** | **v10.x** (viene instalado junto con Node.js 22) | Gestor de paquetes (`npm install`, `npm run dev`, `npm run build`). |
+| **Navegador Web** | Chrome, Edge, Firefox o Safari actualizado | Visualización del prototipo y pruebas del flujo de reserva e impresión PDF. |
+| **Git** *(opcional)* | Cualquier versión reciente | Clonar el repositorio desde GitHub y subir actualizaciones a `main`. |
+| **Docker Desktop** *(opcional)* | Opcional si no se quiere instalar Node.js | Levantar el prototipo empaquetado sobre Nginx con `Dockerfile` y `compose.yaml`. |
+| **Supabase / PostgreSQL 16+** *(solo para la BD inicial)* | Cuenta en Supabase o PostgreSQL 16 local | Ejecutar el script `schema_database_alojamanta_postgresql.sql` y revisar las 27 tablas. |
 
-#### 2.2. Requisitos para Entorno de Desarrollo y Ejecución Local
+---
 
-| Componente | Especificación Mínima para Desarrollador / Evaluador |
+### 3. Cómo Está Organizado el Código Fuente y sus Componentes
+
+El proyecto sigue una estructura directa y ordenada dentro de `src/`, separando las pantallas principales, los datos del catastro de Manta, los módulos de negocio (`features/`) y la capa de almacenamiento local (`infrastructure/`):
+
+#### 3.1. Archivos Raíz de Configuración
+
+| Archivo / Carpeta | Función dentro del prototipo |
 | :--- | :--- |
-| **Sistema Operativo** | Windows 10/11 (64 bits), macOS 13+ o Linux (Ubuntu 22.04+) |
-| **Runtime JavaScript** | **Node.js v20.x LTS** o **v22.x LTS** + gestor de paquetes **npm v10+** |
-| **Motor de Base de Datos** | **PostgreSQL 16+** con extensiones nativas `uuid-ossp` y `pgcrypto` |
-| **Herramientas de Prueba y Build** | **Vite v8.x**, **TypeScript v5.x**, **Playwright** (pruebas End-to-End automatizadas) |
-| **Navegadores Soportados** | Google Chrome 120+, Microsoft Edge 120+, Mozilla Firefox 120+, Safari 17+ |
+| `index.html` | Documento base HTML donde React monta la aplicación (`<div id="root">`). |
+| `package.json` y `package-lock.json` | Declaran las dependencias exactas (`react`, `leaflet`, `vite`, `tailwindcss`, `vitest`, `playwright`) y los scripts de desarrollo, compilación y pruebas. |
+| `vite.config.ts` | Configuración del servidor local y compilador Vite. Define el puerto local por defecto **`8443`**, el alias `@` hacia `src/` y la variable de entorno **`APP_BASE_PATH`** para que el sitio funcione tanto en raíz (`/`) como en la subcarpeta `/Prototipo_BookingHotelero/` de GitHub Pages. |
+| `.figma/make/site.json` | Archivo JSON de metadatos del sitio que importa `vite.config.ts` al arrancar y compilar (es indispensable conservarlo dentro del repositorio y del `.zip`). |
+| `tsconfig.json` | Reglas de tipado estricto de TypeScript. |
+| `public/` y `src/assets/` | Recursos estáticos, incluyendo la fotografía real de Playa El Murciélago (`manta-playa-murcielago.jpg`) usada en la portada. |
+| `Dockerfile`, `compose.yaml` y `deploy/nginx.conf` | Configuración lista para compilar la aplicación y servir la carpeta `dist/` detrás de Nginx dentro de un contenedor Docker. |
+| `.github/workflows/deploy.yml` | Flujo de GitHub Actions que compila y publica el prototipo en GitHub Pages. |
 
----
+#### 3.2. Componentes y Módulos dentro de `src/`
 
-### 3. ARQUITECTURA GENERAL DEL SOFTWARE (5 CAPAS)
-
-El sistema AlojaManta implementa una **Arquitectura Modular en 5 Capas** que desacopla la interfaz de usuario, la lógica transaccional de reservas y pagos, y la persistencia relacional:
-
-| Capa Arquitectónica | Tecnologías | Responsabilidad Técnica Principal |
-| :--- | :--- | :--- |
-| **1. Capa de Presentación (Cliente Web & PWA)** | React 19, TypeScript, Vite 8, Tailwind CSS, Lucide Icons, Sistema i18n (`ES` / `EN`) | Portal Público del Huésped (búsqueda multicriterio, mapa interactivo por parroquias, checkout, voucher imprimible PDF, centro de mensajes Messenger) y Consola PMS/Backoffice (calendario, recepción, tarifas, auditoría y CRUD de hoteles con autocompletado por RUC). |
-| **2. Capa de Borde y Seguridad (API Gateway / WAF)** | Nginx / Cloudflare WAF, TLS 1.3, Rate Limiting, CORS estricto | Terminación SSL/TLS, mitigación DDoS, protección de rutas administrativas y enrutamiento hacia la API REST y servidor de eventos en tiempo real. |
-| **3. Capa de Aplicación y Dominio (Backend API)** | Node.js LTS + NestJS / Fastify (TypeScript), JWT + Refresh Tokens, Argon2id, RBAC | Reglas de negocio en 8 módulos: Auth/RBAC (6 roles), Catálogo de Empresas y Hoteles, Motor de Disponibilidad ACID, Motor Tributario, Orquestador de Pagos y Liquidaciones, Mensajería Interna, Auditoría y BI. |
-| **4. Capa de Persistencia y Caché Transaccional** | PostgreSQL 16 (`schema_database_alojamanta_postgresql.sql`) + Redis 7 | Almacenamiento relacional normalizado (3FN) en **27 tablas** y **6 vistas analíticas**, bloqueos pesimistas (`SELECT ... FOR UPDATE`) para evitar sobreventa (*overbooking*) y bloqueo temporal TTL (15 min) durante el checkout. |
-| **5. Capa de Integraciones Externas** | Pasarela WebCheckout (Datafast / Kushki / PlacetoPay / PayPhone), SMTP/WhatsApp, Object Storage S3 | Procesamiento de tarjetas con tokenización PCI-DSS SAQ-A, recepción de webhooks firmados (`HMAC-SHA256`), almacenamiento cifrado de comprobantes de transferencia y notificaciones transaccionales. |
-
----
-
-### 4. ESTRUCTURA TÉCNICA DEL CÓDIGO FUENTE DEL PROTOTIPO (`src/`)
-
-El repositorio cuenta con una arquitectura limpia basada en funcionalidades (*Feature-Sliced Design*):
-
-| Ruta / Archivo en el Proyecto | Descripción Técnica y Responsabilidad |
+| Archivo / Módulo | Qué hace exactamente en el prototipo |
 | :--- | :--- |
-| `src/main.tsx` | Punto de entrada de la aplicación React 19, montaje del DOM e inyección de estilos globales. |
-| `src/App.tsx` | Consola Administrativa (PMS / Backoffice / Superadmin): barra lateral fija con sesión persistente, dashboard de KPIs, CRUD de los 116 hoteles con autocompletado inteligente por RUC de las 111 empresas propietarias, gestión de usuarios RBAC y reportes BI. |
-| `src/GuestPage.tsx` | Portal Público del Turista: buscador por parroquia/fechas/huéspedes, mapa interactivo de Manta con puntos de referencia (Aeropuerto MEC, Terminal, Playas, Mall del Pacífico), modal de reserva en 3 pasos, desglose dinámico de impuestos y generación de Voucher PDF (`@media print`). |
-| `src/mantaHotels.ts` | Catálogo oficial tipado de los **116 establecimientos de Manta** y sus **348 tipos de habitación**, sincronizado con los catastros oficiales 2025–2026 (RUC, Razón Social, Número de Registro Turístico, Parroquia, Dirección Real, Referencia y Teléfono Real). |
-| `src/i18n.ts` | Motor de internacionalización bilingüe (`Español` / `Inglés`) con **1.765 claves verificadas** y formateadores de moneda/fechas. |
-| `src/features/reservations/reservationStore.ts` | Máquina de estados de reservas (`PENDIENTE_PAGO`, `PENDIENTE_VALIDACION_TRANSFERENCIA`, `CONFIRMADA`, `CHECKED_IN`, `CHECKED_OUT`, `CANCELADA`, `NO_SHOW`, `EXPIRADA`), cálculo tributario y persistencia reactiva. |
-| `src/features/reservations/OperationsViews.tsx` | Vistas operativas del hotel: Calendario de Disponibilidad y Cupos Web, Panel de Recepción (Check-in / Check-out / Walk-in), Verificación de Transferencias y Consola de Mensajería Interna. |
-| `src/features/messaging/messagingStore.ts` | Motor de mensajería bidireccional con separación estricta de canales: **Canal A (`reservation`)** exclusivo para huéspedes con reserva activa (consultas a Recepción, reportes de problemas al Admin del Hotel y escalamiento 1-clic a Superadmin) y **Canal B (`support`)** para soporte técnico de la plataforma. |
-| `src/features/messaging/MessagingComponents.tsx` | Componentes visuales de mensajería: burbuja flotante estilo Facebook Messenger con contador de no leídos para el huésped y bandeja de entrada filtrable para Recepción, Admin de Hotel y Superadministrador. |
-| `schema_database_alojamanta_postgresql.sql` | Script DDL + DML unificado de PostgreSQL (**2.148 líneas**): 27 tablas, 6 vistas BI, triggers, funciones PL/pgSQL y carga completa de 7 parroquias, 111 empresas propietarias (`id_empresa` `1..111`), 116 hoteles (`id_hotel` `1..116`) y 348 tipos de habitación. |
-| `tests/e2e/reservations.spec.ts` | Suite de pruebas automatizadas End-to-End con Playwright para validar flujos de reserva, roles y vistas operativas. |
+| `src/main.tsx` y `src/index.css` | Punto de arranque de React y hoja de estilos principal (Tailwind CSS v4, variables de tema Claro/Oscuro y reglas `@media print` que ajustan el Voucher de reserva para que siempre se imprima en una sola hoja PDF). |
+| `src/GuestPage.tsx` | **Portal Público del Huésped:** portada con buscador por zonas y puntos de interés de Manta, filtros por parroquia/estrellas/servicios, ficha del alojamiento estilo OTA (barra de anclas fija, mosaico fotográfico con visor lightbox sincronizado con la galería del hotel, disponibilidad y planes Flexible/No Reembolsable priorizados, comentarios, alrededores reales, normas y FAQ), modal de reserva en 3 pasos (*Datos y Tarifa → Pago Directo con los métodos configurados por el hotel → Voucher Oficial*), panel de reservas del cliente y descarga PDF. |
+| `src/MantaMapModal.tsx` | **Mapa Interactivo de Manta:** construido con `Leaflet`, muestra pines con precios por noche de los alojamientos, puntos de referencia turísticos (Aeropuerto MEC, Terminal, Mall del Pacífico y playas) y permite alternar entre vista dividida, solo mapa, callejero y satélite. |
+| `src/AuthPage.tsx` | **Pantalla de Acceso y Roles:** gestiona el ingreso de huéspedes y de los 5 perfiles internos de prueba (`superadmin`, `admin`, `manager`, `receptionist` y `auditor`) con registro de eventos en la bitácora de auditoría local. |
+| `src/App.tsx` | **Consola Administrativa y Panel Hotelero:** controla la navegación principal, la barra lateral fija (siempre visible sin tener que bajar toda la pantalla), el selector multi-hotel (`Mi Hotel`), el interruptor global de IVA (`15 % normal` ↔ `8 % feriado`), el CRUD de los 116 hoteles con **autocompletado inteligente por RUC**, la configuración de **métodos de pago propios por hotel** (`hotel_metodo_pago`, sin retención ni tarjeta virtual), la gestión de galería, usuarios y vistas de métricas/auditoría. |
+| `src/mantaHotels.ts` y `src/hotelData.ts` | Contienen el catálogo oficial de los **116 alojamientos de Manta** (cruzando el catastro 2026 con las direcciones, referencias y teléfonos reales de BanEcuador 2025, sin datos ficticios), sus 348 ofertas de habitación, los perfiles de métodos de pago por hotel (`HotelPaymentConfig`), las funciones de cálculo de distancia GPS y los registros de auditoría/errores locales. |
+| `src/features/reservations/` | Lógica completa del ciclo de vida de reservas (`types.ts`, `status.ts`, `workflow.ts`, `availability.ts`, `deadlines.ts`, `operations.ts`) y pantallas operativas del hotel (`OperationsViews.tsx`, `ReservationDialog.tsx`, `ReservationSummary.tsx`, `ArrivalTimeSettings.tsx`). |
+| `src/features/payments/` y `src/PaymentLinkModal.tsx` | Formularios y modal de recepción (`ReceptionModal.tsx`, `ReceptionForms.tsx`, `receipts.ts`) para confirmar cobros directos al hotel (pasarela propia, billeteras, transferencia bancaria validada o pago presencial en mostrador, sin retención ni VCC) y anotar el número de comprobante comercial propio del hotel. |
+| `src/features/messaging/` | **Centro de Mensajería Interna** (`messagingStore.ts` y `MessagingComponents.tsx`): burbuja flotante estilo Messenger para el huésped y bandeja de entrada para Recepción, Administrador del Hotel y Superadministrador, con separación entre *Canal de Reserva* (solo activo si existe reserva, con alerta de problema y escalamiento) y *Canal de Soporte*. |
+| `src/infrastructure/` | Repositorios locales sobre `localStorage` (`localGuestReservationRepository.ts`, `localRoomAvailabilityRepository.ts`, `localArrivalTimeRepository.ts` y `resetLocalOperations.ts`). Están aislados a propósito para poder sustituirlos por llamadas a la futura API de Python/FastAPI sin tocar los componentes visuales. |
+| `src/i18n.ts` | Diccionario bilingüe (`Español` / `Inglés`) con 1.765 claves verificadas y helpers de formato de fechas y moneda. |
 
 ---
 
-### 5. ARQUITECTURA DE LA BASE DE DATOS RELACIONAL (27 TABLAS Y 6 VISTAS BI)
+### 4. Cómo Levantar el Prototipo en una Computadora Local
 
-#### 5.1. Separación Normalizada `empresa_propietaria` (1) : (N) `hotel`
-
-Para cumplir con la realidad tributaria y catastral de Manta —donde un mismo RUC y Razón Social puede operar 1, 2 o más establecimientos hoteleros (por ejemplo, RUC `0200508570001` con *Hostal El Náufrago* y *Hostal El Náufrago 2*, o RUC `0802757294001` con *Black & White* y *Hostal Zambayas*)—, el modelo separa estrictamente:
-
-1. **Tabla `empresa_propietaria` (`id_empresa SERIAL PRIMARY KEY` del `1` al `111`):**
-   - Almacena por única vez los datos fiscales del contribuyente: `ruc` (`CHAR(13) UNIQUE`), `razon_social`, `representante_legal_nombres`, `representante_legal_identificacion` (cédula de 10 dígitos únicamente para personas naturales; `NULL` en sociedades donde no fue publicado), `representante_legal_email`, `representante_legal_telefono` y `direccion_matriz`.
-2. **Tabla `hotel` (`id_hotel SERIAL PRIMARY KEY` del `1` al `116`):**
-   - Se vincula mediante llave foránea `id_empresa INT NOT NULL REFERENCES empresa_propietaria(id_empresa)` y almacena los datos propios de cada local: `nombre_comercial`, `registro_mintur` (`UNIQUE`), `id_tipo_alojamiento` (`HOTEL`, `HOSTAL`, `HOSTERIA`), `id_categoria` (`1_ESTRELLA` a `5_ESTRELLAS`), `id_parroquia`, `direccion_completa`, `referencia_ubicacion`, coordenadas GPS, reglas de impuestos (`aplica_servicio_10`, `tarifa_iva_defecto`, `aplica_tasa_pernoctacion_gad`), convenio comercial y datos de contacto del establecimiento.
-
-#### 5.2. Catálogo Completo de las 27 Tablas del Esquema SQL
-
-| Módulo del Sistema | Tablas Físicas en PostgreSQL (`schema_database_alojamanta_postgresql.sql`) | Cantidad |
-| :--- | :--- | :---: |
-| **1. Catálogos Territoriales y Normativos** | `parroquia_manta`, `categoria_hotel`, `tipo_alojamiento`, `feriado_decreto_iva`, `parametro_sistema` | 5 |
-| **2. Seguridad, Identidad y RBAC** | `rol`, `usuario`, `usuario_hotel_acceso` | 3 |
-| **3. Empresas Propietarias y Hoteles** | `empresa_propietaria` (111 RUCs), `hotel` (116 establecimientos) | 2 |
-| **4. Inventario, Cupos Web y Revenue** | `tipo_habitacion` (348 ofertas), `habitacion_fisica`, `inventario_diario_cupo`, `regla_tarifa_temporada`, `promocion_hotel` | 5 |
-| **5. Huéspedes y Motor de Reservas** | `huesped`, `reserva`, `reserva_habitacion`, `reserva_noche_detalle`, `huesped_acompanante` | 5 |
-| **6. Pagos, Conciliación y Liquidaciones** | `transaccion_pago`, `comprobante_pago`, `liquidacion_comision_hotel` | 3 |
-| **7. Reseñas y Auditoría Forense** | `resena_huesped`, `auditoria_sistema` | 2 |
-| **8. Mensajería Interna y Soporte** | `conversacion_mensajeria`, `mensaje_chat` | 2 |
-| **TOTAL DE TABLAS FÍSICAS** | **Esquema 3FN con Integridad Referencial, Índices B-Tree/GIN y Triggers** | **27** |
-
-#### 5.3. Vistas Analíticas para Inteligencia de Negocios (BI)
-
-1. `vw_kpis_ocupacion_ingresos_hotel`: cálculo de **ADR** (Tarifa Promedio Diaria), **RevPAR** (Ingreso por Habitación Disponible), noches vendidas e impuestos recaudados por hotel.
-2. `vw_kpis_turismo_parroquia_gad`: consolidación de reservas, turistas e ingresos agrupados por las 7 parroquias de Manta.
-3. `vw_origen_turistas_alojamanta`: segmentación demográfica de huéspedes nacionales y extranjeros.
-4. `vw_auditoria_retenciones_convenios_hotel`: control de vigencias de convenios, comisiones post-convenio y cánones mensuales por habitación.
-5. `vw_estado_inventario_tiempo_real`: semáforo de disponibilidad diaria (`DISPONIBLE`, `ULTIMOS_CUPOS`, `AGOTADO_WEB`, `STOP_SELL`).
-6. `vw_embudo_conversion_pagos`: análisis de conversión por método de pago (`TARJETA_CREDITO_DEBITO`, `TRANSFERENCIA_BANCARIA`, `PAGO_EN_HOTEL`).
-
----
-
-### 6. METODOLOGÍA TÉCNICA DE PAGOS, CONCILIACIÓN Y LIQUIDACIÓN
-
-#### 6.1. Flujo Transaccional de las 3 Modalidades de Pago
-
-| Modalidad | Flujo Técnico en el Sistema | Estados de Reserva y Transacción |
-| :--- | :--- | :--- |
-| **1. Tarjeta de Crédito / Débito en Línea** | El backend bloquea el cupo en Redis (`TTL = 15 min`), crea la orden con `idempotency_key` único y redirige a la pasarela (Datafast / Kushki / PlacetoPay / PayPhone). La confirmación se ejecuta exclusivamente vía **Webhook HTTPS** verificando la firma criptográfica `HMAC-SHA256`. | `PENDIENTE_PAGO` → Webhook `APROBADA` → `CONFIRMADA` (emisión automática de `comprobante_pago`). |
-| **2. Transferencia o Depósito Bancario** | El huésped visualiza la cuenta bancaria del hotel y sube su comprobante (`referencia_bancaria`, imagen/PDF). El recepcionista o administrador del hotel valida la acreditación en su panel. | `PENDIENTE_VALIDACION_TRANSFERENCIA` → Validación manual en PMS → `CONFIRMADA` (o `CANCELADA` si se rechaza/expira). |
-| **3. Pago Directo en Recepción del Hotel** | El huésped confirma su reserva con garantía de hora límite de llegada (`hora_corte_llegada_mismo_dia`, por defecto `18:00`). El cobro se efectúa en el POS físico del hotel (Datafast / Medianet) o efectivo durante el Check-in. | `CONFIRMADA` (con saldo pendiente) → Cobro en Front-Desk → `CHECKED_IN`. |
-
-#### 6.2. Modelos de Convenio y Liquidación Financiera (`liquidacion_comision_hotel`)
-
-- **Parametrización individual por hotel:** cada establecimiento en la tabla `hotel` define su `modelo_cobro_plataforma` (`CONVENIO_SIN_COBRO`, `COMISION_POR_RESERVA`, `MENSUAL_POR_HABITACION` o `HIBRIDO`) y su `modelo_liquidacion` (`DISPERSION_PASARELA`, `TRANSFERENCIA_BANCARIA` o `TARJETA_VIRTUAL_VCC`).
-- **Fórmula de liquidación por corte:**
-  $$	ext{Monto Neto Hotel} = 	ext{Ventas Brutas Cobradas Online} - 	ext{Comisión Pasarela} - 	ext{Retención Plataforma} - 	ext{Canon Mensual por Habitaciones}$$
-
----
-
-### 7. GUÍA PASO A PASO DE INSTALACIÓN, COMPILACIÓN Y DESPLIEGUE
-
-#### 7.1. Instalación y Ejecución del Prototipo Funcional (Frontend React + TypeScript)
+#### 4.1. Opción 1 — Ejecución Directa con Node.js (Recomendada)
 
 ```powershell
-# 1. Clonar o ubicarse en el directorio raíz del proyecto
-cd "Prototipo_Sistema de reservas hoteleras"
+# 1. Clonar el repositorio desde GitHub (o descomprimir el archivo ZIP entregado)
+git clone https://github.com/lenekerc98/Prototipo_BookingHotelero.git
+cd Prototipo_BookingHotelero
 
-# 2. Instalar dependencias del proyecto (React 19, Vite 8, Tailwind, Lucide, Playwright)
+# 2. Instalar todas las dependencias definidas en package-lock.json
 npm install
 
-# 3. Iniciar el servidor de desarrollo interactivo con Hot-Module Replacement (HMR)
+# 3. Levantar el servidor local de desarrollo
 npm run dev
+```
 
-# 4. Verificar tipado estático TypeScript y generar el paquete optimizado de producción (carpeta dist/)
+Una vez ejecutado `npm run dev`, Vite levantará el prototipo en la dirección:
+- **`http://127.0.0.1:8443`**
+
+Otros comandos útiles ya configurados en `package.json`:
+
+```powershell
+# Verificar que no existan errores de tipos TypeScript
+npm run typecheck
+
+# Ejecutar pruebas unitarias con Vitest
+npm test
+
+# Generar el compilado optimizado de producción (carpeta dist/)
 npm run build
 
-# 5. Previsualizar localmente el compilado de producción
+# Previsualizar localmente la carpeta dist/ compilada
 npm run preview
 ```
 
-#### 7.2. Despliegue del Esquema y Catastro Oficial en PostgreSQL 16
+#### 4.2. Opción 2 — Ejecución con Docker (Sin instalar Node.js)
 
 ```powershell
-# 1. Crear la base de datos con codificación UTF-8 en PostgreSQL 16+
-createdb -U postgres -E UTF8 alojamanta_db
+docker compose up --build
+```
+Docker compila el proyecto con Node 22 en una primera etapa y luego sirve los archivos estáticos compilados mediante Nginx usando `deploy/nginx.conf`.
 
-# 2. Ejecutar el script maestro unificado (27 tablas, 6 vistas BI, 111 empresas y 116 hoteles reales)
-psql -U postgres -d alojamanta_db -f schema_database_alojamanta_postgresql.sql
+---
+
+### 5. Cómo Está Habilitado y Publicado en GitHub Pages
+
+Para que cualquier evaluador, hotelero o interesado pueda probar el prototipo directamente desde su navegador sin instalar nada en su equipo, lo tenemos desplegado en línea en:
+
+👉 **https://lenekerc98.github.io/Prototipo_BookingHotelero/**
+
+#### 5.1. Cómo funciona internamente esta publicación
+
+1. **Rama principal (`main`):** Todo el código actualizado del prototipo vive en la rama `main` del repositorio `lenekerc98/Prototipo_BookingHotelero`.
+2. **Flujo de GitHub Actions (`.github/workflows/deploy.yml`):** El repositorio cuenta con un workflow llamado **`Deploy demo manually to GitHub Pages`** configurado con disparador manual (`workflow_dispatch`) para controlar exactamente en qué momento se actualiza la versión pública.
+3. **Ajuste de subruta (`APP_BASE_PATH`):** Como GitHub Pages sirve el sitio dentro de una subcarpeta (`/Prototipo_BookingHotelero/`) y no en la raíz de un dominio propio, el workflow le pasa a Vite la variable de entorno:
+   ```yaml
+   APP_BASE_PATH: /${{ github.event.repository.name }}/
+   ```
+   En `vite.config.ts`, esa variable configura la propiedad `base`, asegurando que todos los archivos compilados (`.js`, `.css` y la foto de portada `manta-playa-murcielago.jpg`) carguen correctamente sin errores `404`.
+4. **Compilación y publicación automática de artefactos:** El runner de GitHub Actions (`ubuntu-latest`) instala Node.js 22, corre `npm ci`, ejecuta `npm run build` para generar la carpeta `./dist`, sube `./dist` con `actions/upload-pages-artifact@v3` y lo publica en el entorno `github-pages` mediante `actions/deploy-pages@v4`.
+
+#### 5.2. Cómo actualizar la página de GitHub Pages cuando se suben cambios nuevos
+
+1. Subir los cambios locales a GitHub en la rama principal:
+   ```powershell
+   git add .
+   git commit -m "Actualización del prototipo"
+   git push origin main
+   ```
+2. Entrar a la pestaña **Actions** del repositorio en GitHub:  
+   `https://github.com/lenekerc98/Prototipo_BookingHotelero/actions`
+3. Seleccionar a la izquierda **`Deploy demo manually to GitHub Pages`**.
+4. Pulsar **`Run workflow`**, verificar que esté marcada la rama **`main`** y confirmar con el botón verde **`Run workflow`**.
+5. En aproximadamente 1 minuto el proceso termina en verde y el enlace `https://lenekerc98.github.io/Prototipo_BookingHotelero/` queda actualizado (recomendable recargar con `Ctrl + Shift + R` para evitar caché anterior del navegador).
+
+---
+
+### 6. Almacenamiento Local del Prototipo (`localStorage`) y Reinicio de Pruebas
+
+Mientras se construye el backend en Python + Supabase, el prototipo guarda las pruebas dentro del navegador del usuario en `localStorage` (por ejemplo: el listado editable de hoteles `hoteldirekt.hotels.manta_116`, reservas creadas, hilos de mensajería, bitácora de auditoría, tema visual `alojamanta.theme.v2` y estado del IVA 8%/15%).
+
+- **Ventaja en demostraciones:** Si creas una reserva como huésped en el portal público, inmediatamente puedes iniciar sesión como Administrador de Hotel o Recepcionista en el mismo navegador y ver esa reserva real reflejada en la bandeja, validar el pago y responderle por el chat interno.
+- **Cómo limpiar los datos de prueba:** Desde el panel de Superadministrador existe el botón **`Restaurar listado original`** para los hoteles, o se puede limpiar el `localStorage` desde las herramientas del navegador (*F12 → Application → Local Storage → Clear*) para dejar el prototipo desde cero.
+
+---
+
+### 7. Despliegue de la Base de Datos Inicial en Supabase (PostgreSQL 16+)
+
+Aunque el prototipo web corre de forma autónoma en el navegador, la **base de datos inicial completa** ya está construida y verificada en un único archivo SQL maestro: **`8.schema_database_alojamanta_postgresql.sql`** (*2.206 líneas*, incluido también en el repositorio como `schema_database_alojamanta_postgresql.sql`).
+
+#### 7.1. Cómo cargarla en Supabase (Plataforma objetivo del proyecto)
+
+1. Crear un proyecto en **Supabase** (motor PostgreSQL 16+).
+2. Abrir la sección **SQL Editor** en el panel izquierdo de Supabase y pulsar **New query**.
+3. Copiar y pegar el contenido completo de `8.schema_database_alojamanta_postgresql.sql` y ejecutar con **Run**.
+4. El script crea automáticamente las extensiones (`uuid-ossp`, `pgcrypto`), las **27 tablas** (345 columnas y 46 llaves foráneas, incluyendo `hotel_metodo_pago` para cobro directo sin retención), índices, triggers, las **6 vistas analíticas BI** y realiza la carga inicial real del catastro de Manta junto con los métodos de pago base de los 116 hoteles.
+
+#### 7.2. Alternativa en PostgreSQL 16 Local (`psql`)
+
+```powershell
+createdb -U postgres -E UTF8 alojamanta_db
+psql -U postgres -d alojamanta_db -f 8.schema_database_alojamanta_postgresql.sql
 ```
 
-#### 7.3. Verificación Post-Instalación en Base de Datos
-
-Una vez ejecutado `schema_database_alojamanta_postgresql.sql`, se puede comprobar la integridad del catastro con la siguiente consulta SQL:
+#### 7.3. Consulta Rápida de Verificación de Carga
 
 ```sql
 SELECT
-    (SELECT COUNT(*) FROM parroquia_manta)      AS total_parroquias,       -- Resultado esperado: 7
-    (SELECT COUNT(*) FROM empresa_propietaria)  AS total_empresas_ruc,     -- Resultado esperado: 111
-    (SELECT COUNT(*) FROM hotel)                AS total_hoteles_manta,    -- Resultado esperado: 116
-    (SELECT COUNT(*) FROM tipo_habitacion)      AS total_tipos_habitacion; -- Resultado esperado: 348
-```
-
-#### 7.4. Ejecución de Pruebas Automatizadas (Auditoría i18n y Pruebas E2E)
-
-```powershell
-# Auditar integridad del diccionario bilingüe ES/EN (1.765 claves, 0 claves faltantes)
-node audit_i18n.cjs .
-
-# Ejecutar suite de pruebas End-to-End con Playwright
-npx playwright test
+    (SELECT COUNT(*) FROM parroquia_manta)      AS parroquias,          -- 7
+    (SELECT COUNT(*) FROM rol)                  AS roles_rbac,          -- 6
+    (SELECT COUNT(*) FROM empresa_propietaria)  AS empresas_ruc,        -- 111 (id_empresa 1..111)
+    (SELECT COUNT(*) FROM hotel)                AS hoteles_manta,       -- 116 (id_hotel 1..116)
+    (SELECT COUNT(*) FROM tipo_habitacion)      AS tipos_habitacion,    -- 348
+    (SELECT COUNT(*) FROM hotel_metodo_pago)    AS metodos_pago_hotel;  -- >= 232 (medios activos por hotel)
 ```
 
 ---
 
-### 8. SEGURIDAD, AUDITORÍA FORENSE Y CUMPLIMIENTO NORMATIVO
+### 8. Paso a la Siguiente Fase (Conexión al Producto Final)
 
-1. **Autenticación y Control de Acceso Basado en Roles (RBAC):**
-   - Contraseñas almacenadas exclusivamente con hash **Argon2id** (`m=65536, t=3, p=1`).
-   - Segregación estricta en 6 roles (`SUPERADMIN`, `ADMIN_HOTEL`, `REVENUE_MANAGER`, `RECEPCIONISTA`, `AUDITOR_CONTABLE`, `HUESPED`) vinculada a la tabla `usuario_hotel_acceso` para aislar la información de cada empresa y hotel (*Multi-Tenant Isolation*).
-2. **Trazabilidad e Inmutabilidad Forense (`auditoria_sistema`):**
-   - Cada inserción o modificación crítica en tarifas, estados de reserva, validación de transferencias o datos fiscales de empresas registra `id_usuario`, `direccion_ip`, `user_agent`, `datos_anteriores (JSONB)` y `datos_nuevos (JSONB)`.
-3. **Protección de Datos Personales (LOPDP Ecuador) y Seguridad de Tarjetas:**
-   - El sistema **nunca** almacena números completos de tarjeta (PAN) ni códigos CVV; la tabla `transaccion_pago` solo guarda `ultimos_4_digitos`, `marca_tarjeta` y el token/referencia de la pasarela certificada PCI-DSS.
+Una vez validado este prototipo y aprobada la arquitectura del Entregable 2, la transición hacia el producto en producción no requiere rehacer la interfaz ni la base de datos:
+1. **Frontend:** Se despliega este mismo código React/Vite en **Vercel** (o Render Static) apuntando al dominio propio (`alojamanta.ec`).
+2. **Backend:** Se implementan los endpoints REST en **Python (FastAPI)** alojados en **Render** (`api.alojamanta.ec`), reemplazando los repositorios locales de `src/infrastructure/` por peticiones HTTP con JWT hacia FastAPI.
+3. **Base de Datos y Archivos:** El backend en Python se conecta directamente al proyecto de **Supabase PostgreSQL 16+** donde ya corre `schema_database_alojamanta_postgresql.sql`, utilizando **Supabase Storage** para fotos y comprobantes de transferencia.

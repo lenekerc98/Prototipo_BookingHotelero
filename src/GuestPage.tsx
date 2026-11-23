@@ -1,4 +1,4 @@
-import { getPublicHotels, useRoomCatalogRevision } from "./app/roomCatalog";
+import { buildDefaultHotelPaymentConfig, getPublicHotels, useRoomCatalogRevision } from "./app/roomCatalog";
 import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import type { GuestUser } from "./AuthPage";
@@ -16,6 +16,7 @@ import {
   type RoomOffer,
   MANTA_LANDMARKS,
   calculateDistanceKm,
+  formatDistanceString,
   getHotelDetailedDistances,
 } from "./mantaHotels";
 import MantaMapModal from "./MantaMapModal";
@@ -38,7 +39,7 @@ import {
 import { ReservationDialog } from "./features/reservations/ReservationDialog";
 import { ReservationSummary, ReservationVoucherModal as InvoiceModal } from "./features/reservations/ReservationSummary";
 import { canCancelReservation, getPaymentLabel, getReservationStatus, getReservationStyle } from "./features/reservations/status";
-import type { MyReservation, VirtualCreditCard } from "./features/reservations/types";
+import type { MyReservation } from "./features/reservations/types";
 import { useI18n, useLang, setLang, getLang, txDesc } from "./i18n";
 import mantaHeroImage from "./assets/manta-playa-murcielago.jpg";
 
@@ -2144,6 +2145,7 @@ function BookingModal({
   room,
   params,
   user,
+  initialRatePlan = "flexible",
   onClose,
   onGuestLogin,
 }: {
@@ -2151,6 +2153,7 @@ function BookingModal({
   room: RoomOffer;
   params: SearchParams;
   user: GuestUser | null;
+  initialRatePlan?: "flexible" | "non_refundable" | "breakfast_plus";
   onClose: () => void;
   onGuestLogin: (u: GuestUser) => void;
 }) {
@@ -2158,7 +2161,7 @@ function BookingModal({
   const nights = Math.max(nightsBetween(params.checkIn, params.checkOut), 1);
 
   // RF-04: Planes de Tarifa
-  const [ratePlan, setRatePlan] = useState<"flexible" | "non_refundable" | "breakfast_plus">("flexible");
+  const [ratePlan, setRatePlan] = useState<"flexible" | "non_refundable" | "breakfast_plus">(initialRatePlan);
   // RF-06: Extras y Servicios Adicionales de Alojamiento
   const [selectedExtras, setSelectedExtras] = useState<{
     airport: boolean;
@@ -2213,8 +2216,21 @@ function BookingModal({
     notes: "",
   });
 
-  // Métodos de Pago Intermediario
-  const [payMethod, setPayMethod] = useState<"card" | "payphone" | "deuna" | "transfer">("card");
+  // Métodos de Pago Directos del Hotel (configurados por cada establecimiento)
+  const hotelPayConfig = hotel.paymentConfig ?? buildDefaultHotelPaymentConfig(hotel.stars);
+  type PayMethodKey = "card" | "payphone" | "deuna" | "transfer" | "reception";
+  const enabledPayMethods: { k: PayMethodKey; icon: string; name: string; desc: string }[] = [
+    ...(hotelPayConfig.cardEnabled ? [{ k: "card" as const, icon: "💳", name: tx("Tarjeta"), desc: hotelPayConfig.cardProvider || "Datafast" }] : []),
+    ...(hotelPayConfig.payphoneEnabled ? [{ k: "payphone" as const, icon: "📱", name: "PayPhone", desc: tx("Del hotel") }] : []),
+    ...(hotelPayConfig.deunaEnabled ? [{ k: "deuna" as const, icon: "📲", name: "DeUna", desc: "Pichincha" }] : []),
+    ...(hotelPayConfig.transferEnabled ? [{ k: "transfer" as const, icon: "🏦", name: tx("Transfer."), desc: tx("Cuenta hotel") }] : []),
+    ...(hotelPayConfig.receptionEnabled ? [{ k: "reception" as const, icon: "🏨", name: tx("Recepción"), desc: tx("Al llegar") }] : []),
+  ];
+  const fallbackMethods = enabledPayMethods.length > 0
+    ? enabledPayMethods
+    : [{ k: "reception" as const, icon: "🏨", name: tx("Recepción"), desc: tx("Al llegar") }];
+
+  const [payMethod, setPayMethod] = useState<PayMethodKey>(fallbackMethods[0].k);
   const [cardHolder, setCardHolder] = useState(user?.name ?? "");
   const [cardNum, setCardNum] = useState("");
   const [cardExp, setCardExp] = useState("");
@@ -2294,12 +2310,14 @@ function BookingModal({
         const guestFullName = form.name.trim() || cardHolder || "Huésped Titular";
         const payMethodLabel =
           payMethod === "payphone"
-            ? "PayPhone Ecuador"
+            ? `PayPhone Comercio · ${hotel.name}`
             : payMethod === "deuna"
-            ? "DeUna Banco Pichincha"
+            ? `DeUna Banco Pichincha · ${hotel.name}`
             : payMethod === "transfer"
-            ? "Transferencia Bancaria Directa"
-            : "Tarjeta de Crédito / Débito (Pasarela AlojaManta)";
+            ? `Transferencia Bancaria Directa a ${hotel.name}`
+            : payMethod === "reception"
+            ? `Pago Directo en Recepción (${hotel.name})`
+            : `Tarjeta de Crédito / Débito (${hotelPayConfig.cardProvider || "Datafast"} · ${hotel.name})`;
 
         const settlement = calculatePlatformSettlement(hotel.id, total, params.checkIn);
         const cleanDigits = cardNum.replace(/\D/g, "");
@@ -2312,18 +2330,7 @@ function BookingModal({
               ? "DINERS"
               : "VISA"
             : undefined;
-
-        const vccCardNumber = `5424 ${Math.floor(Math.random() * 8999 + 1000)} ${Math.floor(Math.random() * 8999 + 1000)} ${Math.floor(Math.random() * 8999 + 1000)}`;
-        const virtualCard: VirtualCreditCard = {
-          cardNumber: vccCardNumber,
-          expiry: "12/28",
-          cvv: String(Math.floor(Math.random() * 899 + 100)),
-          cardHolder: `ALOJAMANTA B2B · ${hotel.name.slice(0, 16).toUpperCase()}`,
-          amount: settlement.netHotelAmount,
-          currency: "USD",
-          status: "active",
-          activationDate: params.checkIn,
-        };
+        const isPaidNow = payMethod !== "reception";
 
         const newRes: MyReservation = {
           id: resId,
@@ -2337,7 +2344,7 @@ function BookingModal({
           nights,
           total,
           status: "upcoming",
-          paymentStatus: "paid",
+          paymentStatus: isPaidNow ? "paid" : "pending",
           inventoryMode: "nightly",
           createdAt: new Date().toISOString(),
           arrivalAt: `${params.checkIn}T14:00:00-05:00`,
@@ -2372,14 +2379,17 @@ function BookingModal({
             netHotelAmount: settlement.netHotelAmount,
             inAgreement: settlement.inAgreement,
           },
-          virtualCard,
-          payment: {
-            amount: total,
-            method: "Tarjeta externa",
-            reference: `TXN-ALM-${Math.floor(Math.random() * 900000) + 100000}`,
-            recordedAt: new Date().toISOString(),
-            recordedBy: "Pasarela Web AlojaManta",
-          },
+          ...(isPaidNow
+            ? {
+                payment: {
+                  amount: total,
+                  method: payMethod === "transfer" ? ("Transferencia externa" as const) : ("Tarjeta externa" as const),
+                  reference: `DIR-${Math.floor(Math.random() * 900000) + 100000}`,
+                  recordedAt: new Date().toISOString(),
+                  recordedBy: `Cobro directo · ${hotel.name}`,
+                },
+              }
+            : {}),
         };
 
         const existing = guestReservationRepository.read() || [];
@@ -2398,10 +2408,10 @@ function BookingModal({
           usuario: guestFullName,
           rol: user ? "Huésped Registrado" : "Checkout Invitado",
           modulo: "Motor de Reservas Web",
-          accion: "RESERVA_WEB_PAGADA",
+          accion: isPaidNow ? "RESERVA_PAGO_DIRECTO_HOTEL" : "RESERVA_PAGO_RECEPCION",
           hotelId: hotel.id,
           hotelName: hotel.name,
-          detalle: `Reserva ${resId} en ${hotel.name} (${room.type}, ${nights} noches) · Total USD $${total.toFixed(2)} · Retención comisión: $${settlement.retentionCommissionAmount.toFixed(2)} · Neto hotel: $${settlement.netHotelAmount.toFixed(2)}`,
+          detalle: `Reserva ${resId} en ${hotel.name} (${room.type}, ${nights} noches) · Total directo al hotel: USD $${total.toFixed(2)} (${payMethodLabel})`,
         });
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Error al procesar el pago";
@@ -2749,24 +2759,20 @@ function BookingModal({
             </div>
           )}
 
-          {/* ── STEP 2: PAYMENT (Pasarela Intermediaria Ágil) ── */}
+          {/* ── STEP 2: PAYMENT (Métodos de Pago Propios del Hotel · Sin retención) ── */}
           {step === "payment" && (
             <form onSubmit={handleExecutePayment} className="space-y-3.5">
-              <div className="rounded-xl border border-amber-300/80 bg-amber-500/10 p-2.5 text-xs text-foreground flex items-center gap-2">
+              <div className="rounded-xl border border-emerald-400/60 bg-emerald-500/10 p-2.5 text-xs text-foreground flex items-center gap-2">
                 <span className="text-base shrink-0">🛡️</span>
                 <p className="text-[11px] text-muted-foreground leading-tight">
-                  <strong className="text-foreground">{tx("Garantía AlojaManta:")}</strong> {tx("Cobro seguro como intermediario oficial. Tu voucher se emitirá inmediatamente al pagar.")}
+                  <strong className="text-foreground">{tx("Pago directo al alojamiento:")}</strong>{" "}
+                  {tx("AlojaManta no retiene tu dinero; el 100 % se acredita directamente a {name} usando sus métodos de pago habilitados.", { name: hotel.name })}
                 </p>
               </div>
 
-              {/* Selector de Método de Pago */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {[
-                  { k: "card" as const, icon: "💳", name: tx("Tarjeta"), desc: "Visa/Mastercard" },
-                  { k: "payphone" as const, icon: "📱", name: "PayPhone", desc: tx("Nacional") },
-                  { k: "deuna" as const, icon: "📲", name: "DeUna", desc: "Pichincha" },
-                  { k: "transfer" as const, icon: "🏦", name: tx("Transfer."), desc: tx("Directa") },
-                ].map(pm => (
+              {/* Selector dinámico de Métodos de Pago habilitados por ESTE hotel */}
+              <div className={`grid gap-2 ${fallbackMethods.length >= 4 ? "grid-cols-2 sm:grid-cols-4" : fallbackMethods.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
+                {fallbackMethods.map(pm => (
                   <button
                     key={pm.k}
                     type="button"
@@ -2784,11 +2790,13 @@ function BookingModal({
                 ))}
               </div>
 
-              {/* Formulario de Tarjeta */}
+              {/* Formulario de Tarjeta (Pasarela propia del hotel) */}
               {payMethod === "card" && (
                 <div className="space-y-2.5">
                   <div className="flex justify-between items-center">
-                    <span className="text-[11px] font-semibold text-muted-foreground">{tx("Datos de la tarjeta")}</span>
+                    <span className="text-[11px] font-semibold text-muted-foreground">
+                      {tx("Pasarela propia de {name}", { name: hotel.name })} ({hotelPayConfig.cardProvider || "Datafast"})
+                    </span>
                     <button
                       type="button"
                       onClick={handleFillDemoCard}
@@ -2855,8 +2863,8 @@ function BookingModal({
 
               {payMethod === "payphone" && (
                 <div className="p-3 rounded-xl border border-border bg-background space-y-1.5 text-center">
-                  <p className="font-bold text-xs text-foreground">{tx("PayPhone Ecuador")}</p>
-                  <p className="text-[11px] text-muted-foreground">{tx("Ingresa tu número celular registrado en PayPhone:")}</p>
+                  <p className="font-bold text-xs text-foreground">PayPhone · {hotel.name}</p>
+                  <p className="text-[11px] text-muted-foreground">{tx("Ingresa tu número celular registrado en PayPhone (acreditación directa al hotel):")}</p>
                   <input
                     type="tel"
                     value={payphonePhone}
@@ -2870,15 +2878,36 @@ function BookingModal({
 
               {payMethod === "deuna" && (
                 <div className="p-3 rounded-xl border border-border bg-background text-center space-y-1">
-                  <p className="font-bold text-xs text-foreground">{tx("DeUna / Banco Pichincha")}</p>
-                  <p className="text-[11px] text-muted-foreground">{tx("Se generará el código QR y código de pago instantáneo sin comisión.")}</p>
+                  <p className="font-bold text-xs text-foreground">DeUna / Banco Pichincha · {hotel.name}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {hotelPayConfig.deunaAccount
+                      ? `${tx("Cuenta DeUna del hotel:")} ${hotelPayConfig.deunaAccount}`
+                      : tx("Pago directo sin comisión hacia la cuenta DeUna registrada por este alojamiento.")}
+                  </p>
                 </div>
               )}
 
               {payMethod === "transfer" && (
                 <div className="p-3 rounded-xl border border-border bg-background space-y-1 text-xs">
-                  <p className="font-bold text-foreground">{tx("Cuenta Recaudadora AlojaManta:")}</p>
-                  <p className="text-[11px] font-mono text-muted-foreground">Banco Pichincha · Cta. Cte. 2100489100 · ALOJAMANTA S.A.S.</p>
+                  <p className="font-bold text-foreground">{tx("Cuenta bancaria directa de {name}:", { name: hotel.name })}</p>
+                  <p className="text-[11px] font-mono text-muted-foreground">
+                    {hotel.bancoAcreditacion || "Banco configurado por el hotel"} ·{" "}
+                    {hotel.tipoCuentaBancaria === "AHORROS" ? "Cta. Ahorros" : "Cta. Corriente"}{" "}
+                    {hotel.numeroCuentaBancaria || tx("(solicitar en chat del hotel)")}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {tx("Titular:")} <strong className="text-foreground">{hotel.titularCuentaBancaria || hotel.razonSocial || hotel.name}</strong>
+                    {hotel.taxId ? ` · RUC: ${hotel.taxId}` : ""}
+                  </p>
+                </div>
+              )}
+
+              {payMethod === "reception" && (
+                <div className="p-3 rounded-xl border border-border bg-background space-y-1 text-xs">
+                  <p className="font-bold text-foreground">{tx("Pago directo en recepción al llegar")}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {tx("Confirmarás tu cupo y recibirás tu Voucher Oficial ahora; el monto total se abona directamente en la recepción de {name} al momento del check-in.", { name: hotel.name })}
+                  </p>
                 </div>
               )}
 
@@ -3111,8 +3140,12 @@ function BookingModal({
                     </>
                   ) : (
                     <>
-                      <span>🔒</span>
-                      <span>{tx("Pagar")} US${total.toFixed(2)}</span>
+                      <span>{payMethod === "reception" ? "✓" : "🔒"}</span>
+                      <span>
+                        {payMethod === "reception"
+                          ? tx("Confirmar reserva")
+                          : `${tx("Pagar")} US$${total.toFixed(2)}`}
+                      </span>
                     </>
                   )}
                 </button>
@@ -3211,12 +3244,263 @@ function HotelCard({ hotel, nights, onSelect }: { hotel: Hotel; nights: number; 
 
 // ─── Hotel detail ─────────────────────────────────────────────────────────────
 
-function HotelDetail({ hotel, params, onBack, onBook }: { hotel: Hotel; params: SearchParams; onBack: () => void; onBook: (r: RoomOffer) => void }) {
+type HotelReviewSegment = "all" | "pareja" | "familia" | "negocios";
+
+interface HotelGuestReview {
+  id: string;
+  author: string;
+  origin: string;
+  segment: Exclude<HotelReviewSegment, "all">;
+  segmentLabel: string;
+  score: number;
+  dateLabel: string;
+  roomName: string;
+  title: string;
+  comment: string;
+}
+
+function buildHotelGuestReviews(hotel: Hotel, score10: number): HotelGuestReview[] {
+  let hash = 0;
+  for (let i = 0; i < hotel.id.length; i++) {
+    hash = (hash * 31 + hotel.id.charCodeAt(i)) >>> 0;
+  }
+  const roomA = hotel.rooms[0]?.type ?? "Habitación Estándar";
+  const roomB = hotel.rooms[1]?.type ?? roomA;
+  const roomC = hotel.rooms[2]?.type ?? roomB;
+  const hasPool = hotel.amenities.some(a => a.toLowerCase().includes("piscina"));
+  const hasBreakfast = hotel.rooms.some(r => r.breakfastIncluded) || hotel.amenities.some(a => a.toLowerCase().includes("desayuno"));
+  const sectorLabel = hotel.sector || hotel.city || "Manta";
+
+  const names = [
+    { author: "Andrea Cevallos", origin: "Quito, Ecuador" },
+    { author: "Diego Zambrano", origin: "Guayaquil, Ecuador" },
+    { author: "Sofía Palacios", origin: "Cuenca, Ecuador" },
+    { author: "Mateo Restrepo", origin: "Bogotá, Colombia" },
+    { author: "Valeria Morales", origin: "Ambato, Ecuador" },
+    { author: "Esteban Benítez", origin: "Loja, Ecuador" },
+  ];
+  const pick = (offset: number) => names[(hash + offset) % names.length];
+
+  const s1 = Math.min(10, Number((score10 + 0.3).toFixed(1)));
+  const s2 = Math.min(9.9, Number(score10.toFixed(1)));
+  const s3 = Math.max(8.0, Number((score10 - 0.2).toFixed(1)));
+  const s4 = Math.min(10, Number((score10 + 0.1).toFixed(1)));
+
+  const r1 = pick(0);
+  const r2 = pick(1);
+  const r3 = pick(2);
+  const r4 = pick(3);
+
+  return [
+    {
+      id: `${hotel.id}-rev-1`,
+      author: r1.author,
+      origin: r1.origin,
+      segment: "pareja",
+      segmentLabel: "En pareja",
+      score: s1,
+      dateLabel: "Octubre 2026",
+      roomName: roomA,
+      title: "Excelente ubicación y atención cálida",
+      comment: `Muy buena experiencia en ${sectorLabel}. El proceso con el voucher de AlojaManta en recepción fue rápido, la habitación estaba impecable${hasPool ? " y disfrutamos muchísimo la piscina al atardecer" : ""}.`,
+    },
+    {
+      id: `${hotel.id}-rev-2`,
+      author: r2.author,
+      origin: r2.origin,
+      segment: "negocios",
+      segmentLabel: "Viaje de negocios",
+      score: s2,
+      dateLabel: "Septiembre 2026",
+      roomName: roomB,
+      title: "Práctico, silencioso y con buen WiFi",
+      comment: `Viajé por trabajo a Manta y el alojamiento cumplió al 100%. Buena señal WiFi para videollamadas, fácil salida hacia la zona comercial y el hotel me entregó mi factura directo en recepción sin demoras.`,
+    },
+    {
+      id: `${hotel.id}-rev-3`,
+      author: r3.author,
+      origin: r3.origin,
+      segment: "familia",
+      segmentLabel: "En familia",
+      score: s3,
+      dateLabel: "Agosto 2026",
+      roomName: roomC,
+      title: "Cómodo para descansar cerca de la playa",
+      comment: `Viajamos en familia por el feriado. Habitaciones limpias, aire acondicionado funcionando perfecto${hasBreakfast ? " y buen desayuno para empezar el día" : ""}. Todo el desglose de impuestos fue claro desde el inicio.`,
+    },
+    {
+      id: `${hotel.id}-rev-4`,
+      author: r4.author,
+      origin: r4.origin,
+      segment: "pareja",
+      segmentLabel: "En pareja",
+      score: s4,
+      dateLabel: "Julio 2026",
+      roomName: roomA,
+      title: "Gran relación calidad-precio en Manta",
+      comment: `Personal muy atento con recomendaciones locales de gastronomía manabita y playas cercanas. Sin duda volveríamos a reservar aquí en nuestra próxima visita a Manta.`,
+    },
+  ];
+}
+
+function HotelGalleryLightbox({
+  items,
+  activeIndex,
+  hotelName,
+  onClose,
+  onChangeIndex,
+}: {
+  items: { url: string; caption: string }[];
+  activeIndex: number;
+  hotelName: string;
+  onClose: () => void;
+  onChangeIndex: (next: number) => void;
+}) {
+  const tx = useI18n();
+  const total = items.length;
+  const current = items[activeIndex] ?? items[0];
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      if (e.key === "ArrowRight") onChangeIndex((activeIndex + 1) % total);
+      if (e.key === "ArrowLeft") onChangeIndex((activeIndex - 1 + total) % total);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeIndex, total, onClose, onChangeIndex]);
+
+  if (!current) return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex flex-col bg-slate-950/92 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label={tx("Galería de fotos de {name}", { name: hotelName })}
+      onClick={e => e.target === e.currentTarget && onClose()}
+    >
+      <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-white/10 text-white">
+        <div className="min-w-0">
+          <p className="text-sm font-bold truncate">{hotelName}</p>
+          <p className="text-xs text-slate-300 truncate">
+            {current.caption} · {activeIndex + 1} / {total}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer transition-colors"
+        >
+          {tx("Cerrar")} ✕
+        </button>
+      </div>
+
+      <div className="flex-1 flex items-center justify-center relative px-4 sm:px-14 py-4 min-h-0">
+        {total > 1 && (
+          <button
+            type="button"
+            onClick={() => onChangeIndex((activeIndex - 1 + total) % total)}
+            aria-label={tx("Foto anterior")}
+            className="absolute left-3 sm:left-5 z-10 w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/20 flex items-center justify-center text-lg cursor-pointer transition-colors"
+          >
+            ‹
+          </button>
+        )}
+
+        <img
+          src={current.url}
+          alt={current.caption}
+          onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = FALLBACK_HOTEL_IMAGE; }}
+          className="max-h-full max-w-full rounded-xl object-contain shadow-2xl select-none"
+        />
+
+        {total > 1 && (
+          <button
+            type="button"
+            onClick={() => onChangeIndex((activeIndex + 1) % total)}
+            aria-label={tx("Foto siguiente")}
+            className="absolute right-3 sm:right-5 z-10 w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/20 flex items-center justify-center text-lg cursor-pointer transition-colors"
+          >
+            ›
+          </button>
+        )}
+      </div>
+
+      {total > 1 && (
+        <div className="px-4 py-3 border-t border-white/10 flex items-center justify-center gap-2 overflow-x-auto">
+          {items.map((item, idx) => (
+            <button
+              key={`${item.url}-${idx}`}
+              type="button"
+              onClick={() => onChangeIndex(idx)}
+              className={`w-16 h-12 rounded-lg overflow-hidden border-2 shrink-0 cursor-pointer transition-all ${
+                idx === activeIndex ? "border-amber-400 scale-105 opacity-100" : "border-transparent opacity-55 hover:opacity-90"
+              }`}
+            >
+              <img
+                src={item.url}
+                alt={item.caption}
+                onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = FALLBACK_HOTEL_IMAGE; }}
+                className="w-full h-full object-cover"
+              />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>,
+    document.body
+  );
+}
+
+function HotelDetail({
+  hotel,
+  params,
+  onChangeParams,
+  onSelectHotel,
+  onBack,
+  onBook,
+}: {
+  hotel: Hotel;
+  params: SearchParams;
+  onChangeParams: (p: SearchParams) => void;
+  onSelectHotel: (h: Hotel) => void;
+  onBack: () => void;
+  onBook: (r: RoomOffer, ratePlan?: "flexible" | "non_refundable") => void;
+}) {
   const tx = useI18n();
   const arrivalPolicy = useArrivalPolicy(hotel.id, params.checkIn);
   const nights = Math.max(nightsBetween(params.checkIn, params.checkOut), 1);
-  const gallery = [hotel.image, ...hotel.rooms.map(room => room.image)].slice(0, 4);
+  const ivaPct = getActiveIvaPercent(hotel.id);
+
+  const [activeTab, setActiveTab] = useState("hotel-resumen");
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [showHotelMap, setShowHotelMap] = useState(false);
+  const [reviewFilter, setReviewFilter] = useState<HotelReviewSegment>("all");
+  const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+  const [expandedBreakdownRoom, setExpandedBreakdownRoom] = useState<string | null>(null);
+
+  // Galería unificada: primero las fotos gestionadas desde el Portal Admin (hotel.gallery), luego portada y fotos de habitaciones
+  const galleryItems: { url: string; caption: string }[] = [];
+  const seenUrls = new Set<string>();
+  const pushPhoto = (url: string | undefined, caption: string) => {
+    const clean = (url ?? "").trim();
+    if (!clean || seenUrls.has(clean)) return;
+    seenUrls.add(clean);
+    galleryItems.push({ url: clean, caption });
+  };
+  (hotel.gallery ?? []).forEach((url, idx) =>
+    pushPhoto(url, idx === 0 ? tx("Vista principal de {name}", { name: hotel.name }) : tx("{name}, vista {n}", { name: hotel.name, n: idx + 1 }))
+  );
+  pushPhoto(hotel.image, tx("Vista principal de {name}", { name: hotel.name }));
+  hotel.rooms.forEach(room => pushPhoto(room.image, tx(room.type)));
+  if (galleryItems.length === 0) {
+    pushPhoto(FALLBACK_HOTEL_IMAGE, hotel.name);
+  }
+
+  const heroPhotos = galleryItems.slice(0, 5);
   const score10 = Math.min(9.9, Math.max(8.2, Number((hotel.rating * 1.98).toFixed(1))));
+  const scoreLabel = score10 >= 9.0 ? tx("Fantástico") : score10 >= 8.5 ? tx("Muy bien") : tx("Bien");
   const subcriteria = [
     { label: tx("Limpieza e Higiene"), val: Math.min(10, Number((score10 + 0.2).toFixed(1))) },
     { label: tx("Ubicación en Manta"), val: Math.min(10, Number((score10 + 0.1).toFixed(1))) },
@@ -3225,182 +3509,1020 @@ function HotelDetail({ hotel, params, onBack, onBook }: { hotel: Hotel; params: 
     { label: tx("Conectividad WiFi"), val: Math.max(8.1, Number((score10 - 0.1).toFixed(1))) },
   ];
 
-  const isRural = hotel.city.includes("Santa Marianita") || hotel.city.includes("San Lorenzo") || hotel.city.includes("San Mateo");
-  const landmarks = isRural
-    ? [
-        { icon: "🏖️", place: tx("Playa local / Zona Costera"), dist: "0.2 km", time: tx("3 min a pie") },
-        { icon: "🌴", place: tx("Playa El Murciélago & Malecón"), dist: "14.5 km", time: tx("20 min en auto") },
-        { icon: "🛍️", place: tx("Mall del Pacífico"), dist: "15.0 km", time: tx("22 min en auto") },
-        { icon: "✈️", place: tx("Aeropuerto Internacional Eloy Alfaro (MEC)"), dist: "21.0 km", time: tx("28 min en auto") },
-        { icon: "🚌", place: tx("Terminal Terrestre Luis Valdiviezo Morán"), dist: "22.5 km", time: tx("30 min en auto") },
-      ]
-    : [
-        { icon: "🌴", place: tx("Playa El Murciélago & Malecón Escénico"), dist: "0.8 km", time: tx("4 min en auto / 10 min a pie") },
-        { icon: "🛍️", place: tx("Mall del Pacífico"), dist: "1.1 km", time: tx("5 min en auto") },
-        { icon: "🍽️", place: tx("Zona Gastronómica Flavio Reyes / Barbasquillo"), dist: "1.4 km", time: tx("5 min en auto") },
-        { icon: "✈️", place: tx("Aeropuerto Internacional Eloy Alfaro (MEC)"), dist: "6.5 km", time: tx("12 min en auto") },
-        { icon: "🚌", place: tx("Terminal Terrestre Luis Valdiviezo Morán"), dist: "7.8 km", time: tx("15 min en auto") },
-      ];
+  // Distancias reales por coordenadas lat/lng del alojamiento
+  const detailedDist = getHotelDetailedDistances(hotel.lat, hotel.lng);
+  const safeLat = hotel.lat ?? -0.9520;
+  const safeLng = hotel.lng ?? -80.7250;
+  const landmarkDist = (id: string) => {
+    const lm = MANTA_LANDMARKS.find(item => item.id === id);
+    if (!lm) return null;
+    const km = calculateDistanceKm(safeLat, safeLng, lm.lat, lm.lng);
+    return { name: lm.name, label: formatDistanceString(km), km };
+  };
+
+  const beachSpots = [
+    { name: `${detailedDist.playa.name} (${tx("más cercana")})`, label: detailedDist.playa.label },
+    ...[
+      landmarkDist("playa-el-murcielago"),
+      landmarkDist("playa-santa-marianita"),
+      landmarkDist("puerto-san-mateo"),
+    ]
+      .filter((item): item is { name: string; label: string; km: number } => Boolean(item))
+      .filter(item => !item.name.toLowerCase().includes(detailedDist.playa.name.toLowerCase().replace("playa ", ""))),
+  ].slice(0, 4);
+
+  const citySpots = [
+    { name: tx("Mall del Pacífico & Zona Bancaria"), label: detailedDist.mall.label },
+    { name: tx("Centro Histórico & Plaza Cívica"), label: detailedDist.centro.label },
+  ];
+
+  const transportSpots = [
+    { name: tx("Aeropuerto Internacional Eloy Alfaro (MEC)"), label: detailedDist.aeropuerto.label },
+    { name: tx("Terminal Terrestre Luis Valdivieso Morán"), label: detailedDist.terminal.label },
+  ];
+
+  const guestReviews = buildHotelGuestReviews(hotel, score10);
+  const visibleReviews = reviewFilter === "all" ? guestReviews : guestReviews.filter(r => r.segment === reviewFilter);
+  const topQuote = guestReviews[0];
+
+  const checkInHour = hotel.horaCheckIn || arrivalPolicy.arrivalTime || "15:00";
+  const checkOutHour = hotel.horaCheckOut || "12:00";
+  const freeCancelDays = hotel.diasCancelacionGratuita ?? 2;
+  const hasAnyBreakfast = hotel.rooms.some(r => r.breakfastIncluded);
+  const hasService10 = hotel.gravaServicio10 ?? false;
+
+  const matchingRooms = hotel.rooms.filter(r => r.capacity >= params.adults);
+  const showingAllRoomsFallback = matchingRooms.length === 0 && hotel.rooms.length > 0;
+  const roomsToDisplay = showingAllRoomsFallback ? hotel.rooms : matchingRooms;
+
+  const scrollToSection = (sectionId: string) => {
+    setActiveTab(sectionId);
+    const el = document.getElementById(sectionId);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const computeRoomTotals = (nightlyPrice: number) => {
+    const subtotal = Number((nightlyPrice * nights).toFixed(2));
+    const iva = Number((subtotal * (ivaPct / 100)).toFixed(2));
+    const service = hasService10 ? Number((subtotal * 0.10).toFixed(2)) : 0;
+    const municipalFee = Number((TASA_PERNOCTACION_MANTA * nights).toFixed(2));
+    const taxes = Number((iva + service + municipalFee).toFixed(2));
+    return { subtotal, taxes, total: Number((subtotal + taxes).toFixed(2)) };
+  };
+
+  const anchorTabs = [
+    { id: "hotel-resumen", label: tx("Resumen") },
+    { id: "hotel-habitaciones", label: tx("Habitaciones y precios") },
+    { id: "hotel-comentarios", label: `${tx("Comentarios")} (${hotel.reviews})` },
+    { id: "hotel-alrededores", label: tx("Alrededores") },
+    { id: "hotel-servicios", label: tx("Servicios") },
+    { id: "hotel-normas", label: tx("Normas de la casa") },
+  ];
+
+  const faqs = [
+    {
+      q: tx("¿Cuál es el horario de check-in y check-out en {name}?", { name: hotel.name }),
+      a: tx("El check-in está habilitado desde las {in}h y el check-out hasta las {out}h (hora de Ecuador). Si necesitas salir más tarde, puedes solicitar late check-out hasta las 16:00h como servicio adicional al reservar.", { in: checkInHour, out: checkOutHour }),
+    },
+    {
+      q: tx("¿A qué distancia queda de la playa y del Aeropuerto de Manta (MEC)?"),
+      a: tx("El alojamiento se encuentra a {playaDist} de {playa}, a {mallDist} del Mall del Pacífico y a {aeroDist} del Aeropuerto Internacional Eloy Alfaro (MEC).", {
+        playaDist: detailedDist.playa.label,
+        playa: detailedDist.playa.name,
+        mallDist: detailedDist.mall.label,
+        aeroDist: detailedDist.aeropuerto.label,
+      }),
+    },
+    {
+      q: tx("¿El precio incluye desayuno y cancelación gratuita?"),
+      a: hasAnyBreakfast
+        ? tx("Algunas habitaciones incluyen desayuno (se indica con etiqueta verde en cada opción). Además, todas las habitaciones ofrecen Tarifa Flexible con cancelación gratuita hasta {days} días antes o Tarifa No Reembolsable con 10% de ahorro.", { days: freeCancelDays })
+        : tx("Puedes elegir entre Tarifa Flexible (cancelación gratuita hasta {days} días antes) o Tarifa No Reembolsable (-10%). También puedes añadir servicios adicionales durante el paso de reserva.", { days: freeCancelDays }),
+    },
+    {
+      q: tx("¿Cómo recibo mi comprobante de reserva y la factura del hotel?"),
+      a: tx("Al confirmar tu pago en AlojaManta recibes inmediatamente tu Voucher Oficial (código RES y PIN de seguridad). La factura o comprobante comercial te lo entrega directamente {name} al momento de tu llegada con los datos que registraste.", { name: hotel.name }),
+    },
+  ];
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-6">
-      <button onClick={onBack} className="flex items-center gap-1.5 text-sm font-medium mb-5 hover:opacity-70 transition-opacity" style={{ color: "var(--muted-foreground)" }}>{tx("← Volver a resultados")}</button>
-      <div className="rounded-2xl overflow-hidden border mb-6 bg-card" style={{ borderColor: "var(--border)" }}>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 bg-muted">
-          {gallery.map((image, index) => (
-            <div key={`${image}-${index}`} className={`${index === 0 ? "col-span-2 row-span-2" : ""} overflow-hidden`} style={{ minHeight: index === 0 ? 260 : 128 }}>
-              <img
-                src={image}
-                alt={index === 0 ? tx("Vista principal de {name}", { name: hotel.name }) : tx("{name}, vista {n}", { name: hotel.name, n: index + 1 })}
-                className="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
-              />
-            </div>
-          ))}
-        </div>
-        <div className="p-5">
-          <div className="flex items-start justify-between gap-4 flex-wrap">
-            <div>
-              <div className="flex items-center gap-2 mb-1"><StarsRow n={hotel.stars} /><span className="text-xs text-muted-foreground">{tx(hotel.city)}</span></div>
-              <h1 className="text-2xl font-bold text-foreground" style={{ fontFamily: "DM Serif Display, serif" }}>{hotel.name}</h1>
-              <p className="text-sm text-muted-foreground mt-0.5">📍 {hotel.address} · {tx(hotel.distance)}</p>
-            </div>
-            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl" style={{ background: "#1e3a5f" }}>
-              <span className="text-white font-bold text-xl">{score10}</span>
-              <div><p className="text-amber-300 font-bold text-xs">{tx("Excelente (/10)")}</p><p className="text-white/60 text-[10px]">{hotel.reviews} {tx("reseñas verificadas")}</p></div>
-            </div>
-          </div>
-          <p className="text-sm text-muted-foreground mt-3 leading-relaxed">{txDesc(hotel.description)}</p>
-          <div className="mt-5 pt-4 border-t" style={{ borderColor: "var(--muted)" }}>
-            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-3">{tx("Servicios del alojamiento")}</p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {hotel.amenities.map(a => (
-                <div key={a} className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium" style={{ background: "var(--background)", color: "#475569" }}>
-                  <span className="w-5 h-5 rounded-full flex items-center justify-center" style={{ background: "#d1fae5", color: "#047857" }}>✓</span>
-                  {tx(a)}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Puntos de referencia y tiempos de traslado en Manta */}
-          <div className="mt-5 pt-4 border-t grid grid-cols-1 md:grid-cols-2 gap-4" style={{ borderColor: "var(--muted)" }}>
-            <div className="rounded-xl p-4 border bg-background/70" style={{ borderColor: "var(--border)" }}>
-              <p className="text-xs font-bold uppercase tracking-wider text-foreground mb-2.5">
-                {tx("Lugares de interés cercanos")}
-              </p>
-              <div className="space-y-2 text-xs">
-                {landmarks.map(lm => (
-                  <div key={lm.place} className="flex items-center justify-between gap-2 py-1 border-b border-border/60 last:border-0">
-                    <span className="text-foreground font-medium">
-                      {lm.place}
-                    </span>
-                    <span className="text-[11px] font-mono text-muted-foreground whitespace-nowrap">{lm.dist} · {lm.time}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Reseñas y Valoraciones Verificadas */}
-            <div className="rounded-xl p-4 border bg-background/70" style={{ borderColor: "var(--border)" }}>
-              <div className="flex items-center justify-between mb-2.5">
-                <p className="text-xs font-bold uppercase tracking-wider text-foreground">
-                  {tx("Puntuación de los huéspedes")}
-                </p>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">{tx("Opiniones verificadas")}</span>
-              </div>
-              <div className="space-y-2 text-xs">
-                {subcriteria.map(sc => (
-                  <div key={sc.label}>
-                    <div className="flex justify-between text-[11px] mb-0.5">
-                      <span className="text-muted-foreground font-medium">{sc.label}</span>
-                      <span className="font-mono font-bold text-foreground">{sc.val} / 10</span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden">
-                      <div className="h-full rounded-full bg-amber-500" style={{ width: `${sc.val * 10}%` }} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
+    <div style={{ background: "var(--background)" }}>
+      {/* Barra fija de navegación por anclas (estilo Booking) */}
+      <div className="sticky top-[57px] z-20 border-b backdrop-blur-md" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
+        <div className="max-w-6xl mx-auto px-4 flex items-center justify-between gap-4 overflow-x-auto">
+          <nav className="flex items-center gap-1 sm:gap-2 shrink-0" aria-label={tx("Secciones del alojamiento")}>
+            {anchorTabs.map(tab => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => scrollToSection(tab.id)}
+                  className={`px-3 py-3 text-xs sm:text-sm font-semibold border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
+                    isActive
+                      ? "border-amber-500 text-foreground"
+                      : "border-transparent text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </nav>
+          <button
+            type="button"
+            onClick={() => scrollToSection("hotel-habitaciones")}
+            className="hidden md:inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 shrink-0 cursor-pointer transition-colors"
+          >
+            {tx("Reservar ahora")}
+          </button>
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl p-4 mb-5 border" style={{ background: "#fef3c7", borderColor: "#fcd34d" }}>
-        <div className="flex flex-wrap gap-4 text-sm font-semibold text-amber-800">
-          <span>{tx("Entrada")}: {fmtDateShort(params.checkIn)} → {tx("Salida")}: {fmtDateShort(params.checkOut)}</span>
-          <span>{nights} {nights > 1 ? tx("noches") : tx("noche")}</span>
-          <span>{params.adults + params.children} {params.adults + params.children > 1 ? tx("huéspedes") : tx("huésped")}</span>
-        </div>
-        <p className="text-xs text-amber-700 font-semibold">{tx("Reserva directa garantizada por AlojaManta · Pago seguro por pasarela según plan")}</p>
-      </div>
-      <h2 className="text-lg font-bold text-foreground mb-4" style={{ fontFamily: "DM Serif Display, serif" }}>{tx("Tipos de Habitación y Cupos para Venta Web")}</h2>
-      <div className="space-y-4">
-        {hotel.rooms.filter(r => r.capacity >= params.adults).map(room => (
-          <div key={room.id} className="rounded-2xl overflow-hidden border bg-card hover:shadow-md transition-all" style={{ borderColor: "var(--border)" }}>
-            <div className="flex flex-col sm:flex-row">
-              <div className="sm:w-52 flex-shrink-0" style={{ height: 160 }}>
-                <img src={room.image} alt={tx(room.type)} className="w-full h-full object-cover" />
-              </div>
-              <div className="flex-1 p-4 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="font-bold text-foreground">{tx(room.type)}</h3>
-                      <p className="text-xs text-muted-foreground mt-0.5">{tx(room.beds)} · {room.size} m² · {tx("hasta")} {room.capacity} {tx("pers.")}</p>
-                    </div>
-                    <div className="text-right flex-shrink-0">
-                      {room.originalPrice && <p className="text-xs line-through text-muted-foreground">{fmt(room.originalPrice)}</p>}
-                      <p className="text-xl font-bold" style={{ color: "#f59e0b" }}>{fmt(room.pricePerNight)}</p>
-                      <p className="text-[10px] text-muted-foreground">{tx("/ noche base")}</p>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 mt-2">
-                    {room.amenities.map(a => <span key={a} className="text-[10px] px-2 py-0.5 rounded-full" style={{ background: "var(--muted)", color: "#475569" }}>{tx(a)}</span>)}
-                    {room.breakfastIncluded && <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold" style={{ background: "#d1fae5", color: "#065f46" }}>{tx("Desayuno incluido")}</span>}
-                  </div>
-                </div>
 
-                <div className="mt-3 pt-3 border-t space-y-3" style={{ borderColor: "var(--muted)" }}>
-                  <PriceBreakdownBox
-                    basePrice={room.pricePerNight}
-                    nights={nights}
-                    hasService10={hotel.gravaServicio10}
-                    hotelName={hotel.name}
-                    defaultExpanded={false}
-                    showToggle={true}
-                  />
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${room.stopSell ? "bg-red-50 text-red-700 border border-red-200" : getRoomAvailability(hotel.id, room, params) <= 2 ? "bg-amber-50 text-amber-700 border border-amber-200" : "bg-emerald-50 text-emerald-700 border border-emerald-200"}`}>
-                        {room.stopSell
-                          ? tx("Venta cerrada por el hotel (Stop Sell)")
-                          : getRoomAvailability(hotel.id, room, params) <= 2
-                          ? tx("Últimas {n} habitaciones disponibles", { n: getRoomAvailability(hotel.id, room, params) })
-                          : tx("{n} habitaciones disponibles", { n: getRoomAvailability(hotel.id, room, params) })}
-                      </span>
-                    </div>
+      <div className="max-w-6xl mx-auto px-4 py-5 space-y-8">
+        {/* ── 1. RESUMEN: CABECERA + GALERÍA + COLUMNA LATERAL ── */}
+        <section id="hotel-resumen" className="scroll-mt-32 space-y-4">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            >
+              {tx("← Volver a resultados")}
+            </button>
+            <span className="text-[11px] text-muted-foreground">
+              {hotel.parish && hotel.parish.toLowerCase() !== "manta"
+                ? `Manta · ${hotel.parish}`
+                : hotel.sector
+                ? `Manta · ${hotel.sector}`
+                : "Manta"}
+              {hotel.classification ? ` · ${hotel.classification}` : ""}
+            </span>
+          </div>
+
+          {/* Título, dirección, mapa y CTA superior */}
+          <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                {hotel.classification && (
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                    {hotel.classification}
+                  </span>
+                )}
+                <StarsRow n={hotel.stars} />
+                <span className="text-xs text-muted-foreground">{tx(hotel.city)}</span>
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight" style={{ fontFamily: "DM Serif Display, serif" }}>
+                {hotel.name}
+              </h1>
+              <div className="flex items-center gap-2 flex-wrap text-xs sm:text-sm text-muted-foreground">
+                <span>📍 {hotel.address}</span>
+                <span>·</span>
+                <button
+                  type="button"
+                  onClick={() => setShowHotelMap(true)}
+                  className="font-semibold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer inline-flex items-center gap-1"
+                >
+                  <IconMap className="w-3.5 h-3.5" />
+                  <span>{tx("Excelente ubicación · Ver en el mapa")}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              <div className="text-right hidden sm:block">
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{tx("Desde")}</p>
+                <p className="text-xl font-black text-foreground font-mono leading-none">US${hotel.priceFrom}</p>
+                <p className="text-[10px] text-muted-foreground">{tx("/ noche base")}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => scrollToSection("hotel-habitaciones")}
+                className="px-5 py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 shadow-sm cursor-pointer transition-all"
+              >
+                {tx("Ver habitaciones")} ↓
+              </button>
+            </div>
+          </div>
+
+          {/* Collage de fotos (8 cols) + Tarjeta lateral de Nota y Mapa (4 cols) */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+            <div className="lg:col-span-8">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-2xl overflow-hidden border bg-muted h-full" style={{ borderColor: "var(--border)" }}>
+                {heroPhotos.map((item, idx) => {
+                  const isMain = idx === 0;
+                  const isLastTile = idx === heroPhotos.length - 1;
+                  const extraCount = galleryItems.length - heroPhotos.length;
+                  const tileSpanClass = isMain
+                    ? heroPhotos.length === 1
+                      ? "col-span-2 sm:col-span-4 row-span-2 min-h-[260px] sm:min-h-[340px]"
+                      : "col-span-2 row-span-2 min-h-[240px] sm:min-h-[340px]"
+                    : heroPhotos.length === 2
+                    ? "col-span-2 sm:row-span-2 min-h-[180px] sm:min-h-[340px]"
+                    : heroPhotos.length === 3
+                    ? "sm:col-span-2 min-h-[115px] sm:min-h-[167px]"
+                    : heroPhotos.length === 4 && idx === 3
+                    ? "col-span-2 sm:col-span-2 min-h-[125px] sm:min-h-[167px]"
+                    : "min-h-[115px] sm:min-h-[167px]";
+                  return (
                     <button
-                      aria-label={tx("Reservar habitación: {room}", { room: room.type })}
-                      disabled={room.stopSell || getRoomAvailability(hotel.id, room, params) <= 0}
-                      onClick={() => onBook(room)}
-                      className="px-6 py-2.5 rounded-xl font-bold text-sm hover:opacity-90 active:scale-95 transition-all shadow-md disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer bg-gradient-to-r from-amber-500 to-amber-400 text-slate-950 hover:from-amber-400 hover:to-amber-300"
+                      key={`${item.url}-${idx}`}
+                      type="button"
+                      onClick={() => setLightboxIndex(idx)}
+                      className={`relative overflow-hidden group text-left cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber-500 ${tileSpanClass}`}
                     >
-                      {room.stopSell ? tx("No disponible") : getRoomAvailability(hotel.id, room, params) <= 0 ? tx("Agotado") : tx("Reservar y Pagar →")}
+                      <img
+                        src={item.url}
+                        alt={item.caption}
+                        onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = FALLBACK_HOTEL_IMAGE; }}
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                      {isMain && (
+                        <span className="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-black/65 text-white text-[11px] font-semibold backdrop-blur-xs">
+                          📷 {galleryItems.length} {galleryItems.length === 1 ? tx("foto") : tx("fotos")}
+                        </span>
+                      )}
+                      {isLastTile && galleryItems.length > 1 && (
+                        <div className="absolute inset-0 bg-black/45 group-hover:bg-black/55 transition-colors flex items-center justify-center p-2">
+                          <span className="text-white font-bold text-xs sm:text-sm underline underline-offset-2 text-center">
+                            {extraCount > 0 ? `+${extraCount} ${tx("fotos más")}` : tx("Ver galería completa")}
+                          </span>
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Columna lateral derecha: Calificación rápida + Cita + Mini Mapa */}
+            <div className="lg:col-span-4 flex flex-col gap-3">
+              <button
+                type="button"
+                onClick={() => scrollToSection("hotel-comentarios")}
+                className="w-full text-left rounded-2xl border bg-card p-4 hover:border-amber-400 transition-colors cursor-pointer space-y-3"
+                style={{ borderColor: "var(--border)" }}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="font-bold text-foreground text-base leading-tight">{scoreLabel}</p>
+                    <p className="text-xs text-muted-foreground">{hotel.reviews} {tx("reseñas verificadas")}</p>
+                  </div>
+                  <div className="w-11 h-11 rounded-xl flex items-center justify-center font-black text-white text-lg shrink-0" style={{ background: "#1e3a5f" }}>
+                    {score10}
+                  </div>
+                </div>
+                {topQuote && (
+                  <div className="pt-2.5 border-t text-xs text-muted-foreground space-y-1" style={{ borderColor: "var(--border)" }}>
+                    <p className="italic line-clamp-2 text-foreground/90">“{topQuote.comment}”</p>
+                    <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                      — {topQuote.author} ({topQuote.origin}) · {tx("Ver comentarios ↓")}
+                    </p>
+                  </div>
+                )}
+              </button>
+
+              {/* Mini tarjeta de ubicación y mapa */}
+              <div className="flex-1 rounded-2xl border bg-card p-4 flex flex-col justify-between gap-3" style={{ borderColor: "var(--border)" }}>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{tx("Ubicación en Manta")}</p>
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                      {subcriteria[1].val} / 10
+                    </span>
+                  </div>
+                  <p className="text-xs text-foreground font-medium">
+                    🏖️ {detailedDist.playa.name}: <span className="font-mono text-muted-foreground">{detailedDist.playa.label}</span>
+                  </p>
+                  <p className="text-xs text-foreground font-medium">
+                    🛍️ Mall del Pacífico: <span className="font-mono text-muted-foreground">{detailedDist.mall.label}</span>
+                  </p>
+                  <p className="text-xs text-foreground font-medium">
+                    ✈️ Aeropuerto MEC: <span className="font-mono text-muted-foreground">{detailedDist.aeropuerto.label}</span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowHotelMap(true)}
+                  className="w-full py-2.5 px-3 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <IconMap className="w-4 h-4" />
+                  <span>{tx("Mostrar en el mapa interactivo")}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Descripción + Servicios más populares (izq) + Puntos fuertes del alojamiento (der) */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2">
+            <div className="lg:col-span-8 space-y-4">
+              <div className="rounded-2xl border bg-card p-5 space-y-4" style={{ borderColor: "var(--border)" }}>
+                <div>
+                  <h2 className="text-base font-bold text-foreground mb-2">{tx("Sobre este alojamiento")}</h2>
+                  <p className="text-sm text-muted-foreground leading-relaxed">{txDesc(hotel.description)}</p>
+                </div>
+
+                <div className="pt-3 border-t" style={{ borderColor: "var(--border)" }}>
+                  <div className="flex items-center justify-between gap-2 mb-2.5">
+                    <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{tx("Servicios más populares")}</p>
+                    <button
+                      type="button"
+                      onClick={() => scrollToSection("hotel-servicios")}
+                      className="text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                    >
+                      {tx("Ver todos")} ({hotel.amenities.length}) ↓
                     </button>
                   </div>
-                  <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 p-2.5 text-xs text-amber-900 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 font-medium">
-                      <span>🔒</span>
-                      <span>{tx("Reserva inmediata garantizada por AlojaManta · Pago seguro en línea o según plan")}</span>
-                    </div>
-                    <span className="text-[11px] font-semibold text-amber-800/90 shrink-0">Check-in: {arrivalPolicy.arrivalTime || "14:00"}h</span>
+                  <div className="flex flex-wrap gap-2">
+                    {hotel.amenities.slice(0, 8).map(a => (
+                      <span
+                        key={a}
+                        className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium border bg-background text-foreground"
+                        style={{ borderColor: "var(--border)" }}
+                      >
+                        <span className="text-emerald-600 dark:text-emerald-400 font-bold">✓</span>
+                        <span>{tx(a)}</span>
+                      </span>
+                    ))}
                   </div>
                 </div>
               </div>
             </div>
+
+            {/* Puntos fuertes del alojamiento (estilo Booking) */}
+            <aside className="lg:col-span-4">
+              <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-5 space-y-3 h-full flex flex-col justify-between">
+                <div className="space-y-2.5">
+                  <h3 className="text-sm font-bold text-foreground">{tx("Puntos fuertes del alojamiento")}</h3>
+                  <ul className="space-y-2 text-xs text-muted-foreground">
+                    <li className="flex items-start gap-2">
+                      <span className="shrink-0">📍</span>
+                      <span>
+                        <strong className="text-foreground">{tx("Ubicación destacada")}:</strong> {detailedDist.playa.name} · {detailedDist.playa.label}
+                      </span>
+                    </li>
+                    {hasAnyBreakfast && (
+                      <li className="flex items-start gap-2">
+                        <span className="shrink-0">🍳</span>
+                        <span><strong className="text-foreground">{tx("Desayuno disponible")}:</strong> {tx("Habitaciones con desayuno incluido.")}</span>
+                      </li>
+                    )}
+                    <li className="flex items-start gap-2">
+                      <span className="shrink-0">✓</span>
+                      <span>
+                        <strong className="text-foreground">{tx("Cancelación flexible")}:</strong> {tx("Gratis hasta {days} días antes en tarifa flexible.", { days: freeCancelDays })}
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <span className="shrink-0">🕒</span>
+                      <span>
+                        <strong className="text-foreground">Check-in / Check-out:</strong> {checkInHour}h / {checkOutHour}h
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <span className="shrink-0">🛡️</span>
+                      <span>
+                        <strong className="text-foreground">{tx("Voucher inmediato")}:</strong> {tx("Pago seguro en línea · Factura directa del hotel.")}
+                      </span>
+                    </li>
+                  </ul>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => scrollToSection("hotel-habitaciones")}
+                  className="w-full py-2.5 rounded-xl font-bold text-xs sm:text-sm bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-xs cursor-pointer transition-colors"
+                >
+                  {tx("Elegir habitación")} ↓
+                </button>
+              </div>
+            </aside>
           </div>
-        ))}
+        </section>
+
+        {/* ── 2. DISPONIBILIDAD Y TIPOS DE HABITACIÓN (PROTAGONISTA) ── */}
+        <section id="hotel-habitaciones" className="scroll-mt-32 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+            <div>
+              <h2 className="text-xl sm:text-2xl font-bold text-foreground" style={{ fontFamily: "DM Serif Display, serif" }}>
+                {tx("Disponibilidad y Tipos de Habitación")}
+              </h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {tx("Compara planes tarifarios (Flexible vs. No Reembolsable -10%) y cupos web en tiempo real.")}
+              </p>
+            </div>
+            {ivaPct === 8 && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 self-start sm:self-auto">
+                {tx("Feriado turístico activo: IVA 8%")}
+              </span>
+            )}
+          </div>
+
+          {/* Selector editable de fechas y huéspedes en línea (estilo Booking) */}
+          <div className="rounded-2xl border-2 border-amber-400/70 bg-card p-3.5 shadow-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+              <div className="lg:col-span-3">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1">
+                  {tx("Entrada")}
+                </label>
+                <input
+                  type="date"
+                  min={todayStr()}
+                  value={params.checkIn}
+                  onChange={e => {
+                    const nextIn = e.target.value;
+                    if (!nextIn) return;
+                    const nextOut = nightsBetween(nextIn, params.checkOut) < 1 ? addDays(nextIn, 1) : params.checkOut;
+                    onChangeParams({ ...params, checkIn: nextIn, checkOut: nextOut });
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border bg-background text-foreground text-xs font-semibold outline-none focus:border-amber-500"
+                  style={{ borderColor: "var(--border)" }}
+                />
+              </div>
+
+              <div className="lg:col-span-3">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1">
+                  {tx("Salida")}
+                </label>
+                <input
+                  type="date"
+                  min={addDays(params.checkIn, 1)}
+                  value={params.checkOut}
+                  onChange={e => {
+                    const nextOut = e.target.value;
+                    if (!nextOut) return;
+                    onChangeParams({ ...params, checkOut: nextOut });
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border bg-background text-foreground text-xs font-semibold outline-none focus:border-amber-500"
+                  style={{ borderColor: "var(--border)" }}
+                />
+              </div>
+
+              <div className="lg:col-span-2">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1">
+                  {tx("Adultos")}
+                </label>
+                <select
+                  value={params.adults}
+                  onChange={e => onChangeParams({ ...params, adults: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl border bg-background text-foreground text-xs font-semibold outline-none focus:border-amber-500 cursor-pointer"
+                  style={{ borderColor: "var(--border)" }}
+                >
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map(n => (
+                    <option key={n} value={n}>{n} {n === 1 ? tx("adulto") : tx("adultos")}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="lg:col-span-2">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1">
+                  {tx("Niños")}
+                </label>
+                <select
+                  value={params.children}
+                  onChange={e => onChangeParams({ ...params, children: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl border bg-background text-foreground text-xs font-semibold outline-none focus:border-amber-500 cursor-pointer"
+                  style={{ borderColor: "var(--border)" }}
+                >
+                  {[0, 1, 2, 3, 4, 5, 6].map(n => (
+                    <option key={n} value={n}>{n} {n === 1 ? tx("niño") : tx("niños")}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="lg:col-span-2 flex flex-col justify-center rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-center">
+                <span className="text-xs font-black text-amber-800 dark:text-amber-300">
+                  {nights} {nights === 1 ? tx("noche") : tx("noches")}
+                </span>
+                <span className="text-[10px] text-muted-foreground">
+                  {fmtDateShort(params.checkIn)} → {fmtDateShort(params.checkOut)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {showingAllRoomsFallback && (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
+              {tx("No hay una habitación individual para {n} adultos. Mostramos todas las habitaciones disponibles para que puedas dividir la estancia o ajustar los adultos arriba.", { n: params.adults })}
+            </div>
+          )}
+
+          {/* Cabecera comparativa de tabla (desktop) */}
+          <div className="hidden lg:grid lg:grid-cols-12 gap-4 px-5 py-2.5 rounded-xl bg-slate-900 text-white text-[11px] font-bold uppercase tracking-wider">
+            <div className="col-span-5">{tx("Tipo de habitación")}</div>
+            <div className="col-span-4">{tx("Plan tarifario y condiciones")}</div>
+            <div className="col-span-3 text-right">{tx("Precio")} ({nights} {nights === 1 ? tx("noche") : tx("noches")})</div>
+          </div>
+
+          {/* Lista comparativa de habitaciones */}
+          <div className="space-y-4">
+            {roomsToDisplay.map(room => {
+              const availableCount = getRoomAvailability(hotel.id, room, params);
+              const isUnavailable = Boolean(room.stopSell) || availableCount <= 0;
+              const nonRefNightly = Number((room.pricePerNight * 0.90).toFixed(2));
+              const flexTotals = computeRoomTotals(room.pricePerNight);
+              const nonRefTotals = computeRoomTotals(nonRefNightly);
+              const roomGalleryIdx = galleryItems.findIndex(g => g.url === room.image);
+              const showBreakdown = expandedBreakdownRoom === room.id;
+
+              return (
+                <div
+                  key={room.id}
+                  className="rounded-2xl overflow-hidden border bg-card hover:shadow-md transition-all"
+                  style={{ borderColor: "var(--border)" }}
+                >
+                  <div className="grid grid-cols-1 lg:grid-cols-12">
+                    {/* Columna 1: Identidad de la habitación (5 cols) */}
+                    <div className="lg:col-span-5 p-4 sm:p-5 lg:border-r flex flex-col justify-between gap-3" style={{ borderColor: "var(--border)" }}>
+                      <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row gap-3.5">
+                        <button
+                          type="button"
+                          onClick={() => setLightboxIndex(roomGalleryIdx >= 0 ? roomGalleryIdx : 0)}
+                          className="sm:w-36 lg:w-full xl:w-36 h-32 sm:h-28 rounded-xl overflow-hidden shrink-0 relative group cursor-pointer bg-muted"
+                        >
+                          <img
+                            src={room.image}
+                            alt={tx(room.type)}
+                            onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = FALLBACK_HOTEL_IMAGE; }}
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          />
+                          <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/65 text-white text-[10px] font-semibold">
+                            🔍 {tx("Ampliar")}
+                          </span>
+                        </button>
+
+                        <div className="min-w-0 space-y-1.5">
+                          <h3 className="font-bold text-foreground text-base leading-snug">{tx(room.type)}</h3>
+                          <p className="text-xs text-muted-foreground">
+                            🛏️ {tx(room.beds)} · 📐 {room.size} m² · 👤 {tx("Hasta")} {room.capacity} {tx("pers.")}
+                          </p>
+                          <div className="flex flex-wrap gap-1 pt-1">
+                            {room.breakfastIncluded && (
+                              <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                                ✓ {tx("Desayuno incluido")}
+                              </span>
+                            )}
+                            {room.amenities.map(a => (
+                              <span
+                                key={a}
+                                className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground"
+                              >
+                                {tx(a)}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 flex-wrap pt-2 border-t" style={{ borderColor: "var(--border)" }}>
+                        <span
+                          className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${
+                            room.stopSell
+                              ? "bg-red-500/10 text-red-700 dark:text-red-300 border border-red-500/30"
+                              : availableCount <= 2
+                              ? "bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30"
+                              : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
+                          }`}
+                        >
+                          {room.stopSell
+                            ? tx("Venta cerrada por el hotel (Stop Sell)")
+                            : availableCount <= 2
+                            ? tx("Últimas {n} habitaciones disponibles", { n: availableCount })
+                            : tx("{n} habitaciones disponibles", { n: availableCount })}
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={() => setExpandedBreakdownRoom(showBreakdown ? null : room.id)}
+                          className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                        >
+                          {showBreakdown ? tx("Ocultar desglose ▲") : tx("Ver desglose fiscal ▼")}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Columna 2 y 3: Sub-filas comparativas de Tarifas (7 cols) */}
+                    <div className="lg:col-span-7 divide-y divide-border flex flex-col justify-center">
+                      {/* Opción 1: Tarifa Flexible */}
+                      <div className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-bold text-foreground">{tx("Tarifa Flexible")}</span>
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                              {tx("Más elegida")}
+                            </span>
+                          </div>
+                          <ul className="text-[11px] text-muted-foreground space-y-0.5">
+                            <li className="text-emerald-700 dark:text-emerald-400 font-medium">
+                              ✓ {tx("Cancelación gratuita hasta {days} días antes", { days: freeCancelDays })}
+                            </li>
+                            <li>
+                              ✓ {room.breakfastIncluded ? tx("Desayuno incluido") : tx("Solo alojamiento · Extras opcionales al reservar")}
+                            </li>
+                            <li>✓ {tx("Voucher inmediato · Check-in")} {checkInHour}h</li>
+                          </ul>
+                        </div>
+
+                        <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
+                          <div className="text-left sm:text-right">
+                            {room.originalPrice && (
+                              <p className="text-[11px] line-through text-muted-foreground font-mono">
+                                US${(room.originalPrice * nights).toFixed(2)}
+                              </p>
+                            )}
+                            <p className="text-xl font-black text-foreground font-mono leading-tight">
+                              US${flexTotals.subtotal.toFixed(2)}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">
+                              US${room.pricePerNight.toFixed(2)}/n · +US${flexTotals.taxes.toFixed(2)} {tx("impuestos")}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            aria-label={tx("Reservar habitación: {room}", { room: room.type })}
+                            disabled={isUnavailable}
+                            onClick={() => onBook(room, "flexible")}
+                            className="px-4 py-2 rounded-xl font-bold text-xs bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 shadow-sm active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                          >
+                            {room.stopSell ? tx("No disponible") : availableCount <= 0 ? tx("Agotado") : tx("Reservar Flexible →")}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Opción 2: Tarifa No Reembolsable (-10%) */}
+                      <div className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-muted/25">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-bold text-foreground">{tx("No Reembolsable (-10%)")}</span>
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-300">
+                              ⚡ {tx("Ahorro inmediato")}
+                            </span>
+                          </div>
+                          <ul className="text-[11px] text-muted-foreground space-y-0.5">
+                            <li>• {tx("10% de descuento directo sobre la tarifa base")}</li>
+                            <li>• {tx("Sin devolución en caso de cancelación")}</li>
+                          </ul>
+                        </div>
+
+                        <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
+                          <div className="text-left sm:text-right">
+                            <p className="text-[11px] line-through text-muted-foreground font-mono">
+                              US${flexTotals.subtotal.toFixed(2)}
+                            </p>
+                            <p className="text-lg font-black text-emerald-700 dark:text-emerald-400 font-mono leading-tight">
+                              US${nonRefTotals.subtotal.toFixed(2)}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">
+                              US${nonRefNightly.toFixed(2)}/n · +US${nonRefTotals.taxes.toFixed(2)} {tx("impuestos")}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isUnavailable}
+                            onClick={() => onBook(room, "non_refundable")}
+                            className="px-4 py-2 rounded-xl font-bold text-xs border border-emerald-600/40 bg-emerald-600/10 hover:bg-emerald-600 hover:text-white text-emerald-800 dark:text-emerald-300 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                          >
+                            {isUnavailable ? tx("No disponible") : tx("Reservar (-10%) →")}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Desglose legal expandible bajo demanda */}
+                  {showBreakdown && (
+                    <div className="p-4 border-t bg-background/60" style={{ borderColor: "var(--border)" }}>
+                      <PriceBreakdownBox
+                        basePrice={room.pricePerNight}
+                        nights={nights}
+                        hasService10={hasService10}
+                        hotelName={hotel.name}
+                        defaultExpanded={true}
+                        showToggle={false}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* ── 3. AL FINAL: CALIFICACIONES Y COMENTARIOS DE HUÉSPEDES ── */}
+        <section id="hotel-comentarios" className="scroll-mt-32 rounded-2xl border bg-card p-5 sm:p-6 space-y-5" style={{ borderColor: "var(--border)" }}>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-bold text-foreground" style={{ fontFamily: "DM Serif Display, serif" }}>
+                {tx("Comentarios de los huéspedes")}
+              </h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {tx("Valoraciones recopiladas de estancias reales gestionadas en AlojaManta.")}
+              </p>
+            </div>
+            <div className="inline-flex items-center gap-3 px-4 py-2.5 rounded-xl self-start sm:self-auto" style={{ background: "#1e3a5f" }}>
+              <span className="text-white font-black text-2xl leading-none">{score10}</span>
+              <div>
+                <p className="text-amber-300 font-bold text-xs">{scoreLabel} (/10)</p>
+                <p className="text-white/75 text-[11px]">{hotel.reviews} {tx("reseñas verificadas")}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Barras por categoría */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3 pt-1">
+            {subcriteria.map(sc => (
+              <div key={sc.label}>
+                <div className="flex justify-between text-xs mb-1">
+                  <span className="text-muted-foreground font-medium">{sc.label}</span>
+                  <span className="font-mono font-bold text-foreground">{sc.val}</span>
+                </div>
+                <div className="h-2 rounded-full bg-muted overflow-hidden">
+                  <div className="h-full rounded-full bg-amber-500" style={{ width: `${sc.val * 10}%` }} />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Filtros de reseñas */}
+          <div className="flex items-center gap-2 flex-wrap pt-2 border-t" style={{ borderColor: "var(--border)" }}>
+            <span className="text-xs font-semibold text-muted-foreground mr-1">{tx("Filtrar por viajero:")}</span>
+            {([
+              { id: "all", label: tx("Todos") },
+              { id: "pareja", label: tx("Parejas") },
+              { id: "familia", label: tx("Familias") },
+              { id: "negocios", label: tx("Negocios") },
+            ] as const).map(f => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setReviewFilter(f.id)}
+                className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                  reviewFilter === f.id
+                    ? "bg-amber-500 text-slate-950 border-amber-500"
+                    : "bg-background text-muted-foreground border-border hover:text-foreground"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Tarjetas de comentarios */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {visibleReviews.map(rev => (
+              <article
+                key={rev.id}
+                className="rounded-xl border bg-background/60 p-4 space-y-2.5 flex flex-col justify-between"
+                style={{ borderColor: "var(--border)" }}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-8 h-8 rounded-full bg-amber-500/20 text-amber-800 dark:text-amber-300 font-bold text-xs flex items-center justify-center shrink-0">
+                        {rev.author.charAt(0)}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-foreground truncate">{rev.author}</p>
+                        <p className="text-[11px] text-muted-foreground truncate">{rev.origin}</p>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-lg text-xs font-bold text-white shrink-0" style={{ background: "#1e3a5f" }}>
+                      {rev.score}
+                    </span>
+                  </div>
+
+                  <p className="text-xs font-bold text-foreground">{rev.title}</p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">“{rev.comment}”</p>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t text-[10px] text-muted-foreground flex-wrap" style={{ borderColor: "var(--border)" }}>
+                  <span>🛏️ {tx(rev.roomName)} · {tx(rev.segmentLabel)}</span>
+                  <span>{rev.dateLabel}</span>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        {/* ── 4. AL FINAL: ALREDEDORES DEL ALOJAMIENTO (DISTANCIAS REALES) ── */}
+        <section id="hotel-alrededores" className="scroll-mt-32 rounded-2xl border bg-card p-5 sm:p-6 space-y-4" style={{ borderColor: "var(--border)" }}>
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div>
+              <h2 className="text-xl font-bold text-foreground" style={{ fontFamily: "DM Serif Display, serif" }}>
+                {tx("Alrededores del alojamiento")}
+              </h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {tx("Distancias aproximadas calculadas desde las coordenadas de {name} en Manta.", { name: hotel.name })}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowHotelMap(true)}
+              className="px-3.5 py-2 rounded-xl border border-border bg-background hover:bg-muted text-xs font-semibold text-foreground inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <IconMap className="w-3.5 h-3.5 text-amber-600" />
+              <span>{tx("Ver en el mapa")}</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <div className="rounded-xl border bg-background/60 p-4 space-y-2.5" style={{ borderColor: "var(--border)" }}>
+              <p className="text-xs font-bold uppercase tracking-wider text-foreground">🏖️ {tx("Playas y Costa")}</p>
+              <div className="divide-y divide-border text-xs">
+                {beachSpots.map(spot => (
+                  <div key={spot.name} className="py-2 flex items-center justify-between gap-2">
+                    <span className="text-foreground font-medium">{spot.name}</span>
+                    <span className="font-mono text-[11px] text-muted-foreground whitespace-nowrap">{spot.label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-xl border bg-background/60 p-4 space-y-2.5" style={{ borderColor: "var(--border)" }}>
+              <p className="text-xs font-bold uppercase tracking-wider text-foreground">🛍️ {tx("Comercio y Ciudad")}</p>
+              <div className="divide-y divide-border text-xs">
+                {citySpots.map(spot => (
+                  <div key={spot.name} className="py-2 flex items-center justify-between gap-2">
+                    <span className="text-foreground font-medium">{spot.name}</span>
+                    <span className="font-mono text-[11px] text-muted-foreground whitespace-nowrap">{spot.label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-xl border bg-background/60 p-4 space-y-2.5" style={{ borderColor: "var(--border)" }}>
+              <p className="text-xs font-bold uppercase tracking-wider text-foreground">✈️ {tx("Transporte")}</p>
+              <div className="divide-y divide-border text-xs">
+                {transportSpots.map(spot => (
+                  <div key={spot.name} className="py-2 flex items-center justify-between gap-2">
+                    <span className="text-foreground font-medium">{spot.name}</span>
+                    <span className="font-mono text-[11px] text-muted-foreground whitespace-nowrap">{spot.label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ── 5. AL FINAL: TODOS LOS SERVICIOS DEL ALOJAMIENTO ── */}
+        <section id="hotel-servicios" className="scroll-mt-32 rounded-2xl border bg-card p-5 sm:p-6 space-y-4" style={{ borderColor: "var(--border)" }}>
+          <div>
+            <h2 className="text-xl font-bold text-foreground" style={{ fontFamily: "DM Serif Display, serif" }}>
+              {tx("Servicios de {name}", { name: hotel.name })}
+            </h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {tx("Instalaciones y comodidades incluidas en el alojamiento.")}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+            {hotel.amenities.map(a => (
+              <div
+                key={a}
+                className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium border bg-background text-foreground"
+                style={{ borderColor: "var(--border)" }}
+              >
+                <span className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-[11px]">
+                  ✓
+                </span>
+                <span>{tx(a)}</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-xl border bg-background/60 p-3.5 text-xs text-muted-foreground flex flex-wrap items-center justify-between gap-2" style={{ borderColor: "var(--border)" }}>
+            <span>
+              <strong className="text-foreground">{tx("Servicios opcionales al reservar:")}</strong>{" "}
+              {tx("Traslado Aeropuerto MEC (+$15) · Cama adicional (+$20) · Cuna para bebé ($0) · Late check-out 16h (+$15).")}
+            </span>
+          </div>
+        </section>
+
+        {/* ── 6. AL FINAL: NORMAS DE LA CASA ── */}
+        <section id="hotel-normas" className="scroll-mt-32 rounded-2xl border bg-card p-5 sm:p-6 space-y-4" style={{ borderColor: "var(--border)" }}>
+          <div>
+            <h2 className="text-xl font-bold text-foreground" style={{ fontFamily: "DM Serif Display, serif" }}>
+              {tx("Normas de la casa")}
+            </h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {tx("Condiciones de estancia, horarios y facturación de {name}.", { name: hotel.name })}
+            </p>
+          </div>
+
+          <div className="rounded-xl border divide-y divide-border overflow-hidden bg-background/50" style={{ borderColor: "var(--border)" }}>
+            {[
+              {
+                icon: "🕒",
+                label: tx("Entrada (Check-in)"),
+                detail: tx("Desde las {hour}h (hora de Ecuador, UTC-5). Presenta tu Voucher AlojaManta y documento de identidad en recepción.", { hour: checkInHour }),
+              },
+              {
+                icon: "🚪",
+                label: tx("Salida (Check-out)"),
+                detail: tx("Hasta las {hour}h. Opción de Late check-out (16:00h) disponible como extra al reservar.", { hour: checkOutHour }),
+              },
+              {
+                icon: "🔄",
+                label: tx("Cancelación y prepago"),
+                detail: tx("Cancelación gratuita hasta {days} días antes de la llegada en Tarifa Flexible. La Tarifa No Reembolsable (-10%) no admite devolución.", { days: freeCancelDays }),
+              },
+              {
+                icon: "👨‍👩‍👧",
+                label: tx("Niños y camas adicionales"),
+                detail: tx("Se admiten niños de todas las edades. Cuna para bebé sin costo y cama adicional opcional durante la reserva."),
+              },
+              {
+                icon: "💳",
+                label: tx("Métodos de pago aceptados"),
+                detail: (() => {
+                  const cfg = hotel.paymentConfig ?? buildDefaultHotelPaymentConfig(hotel.stars);
+                  const list = [
+                    cfg.cardEnabled ? `${tx("Tarjeta")} (${cfg.cardProvider || "Datafast"})` : null,
+                    cfg.payphoneEnabled ? "PayPhone" : null,
+                    cfg.deunaEnabled ? "DeUna" : null,
+                    cfg.transferEnabled ? tx("Transferencia Bancaria directa") : null,
+                    cfg.receptionEnabled ? tx("Pago en recepción") : null,
+                  ].filter(Boolean);
+                  return `${list.join(", ")}. ${tx("El 100 % del pago se acredita directamente a {name} (AlojaManta no retiene fondos).", { name: hotel.name })}`;
+                })(),
+              },
+              {
+                icon: "🧾",
+                label: tx("Comprobante y facturación"),
+                detail: tx("AlojaManta emite el Voucher Oficial de Reserva (RES + PIN). La factura o comprobante comercial la emite y entrega directamente {name} a tu llegada.", { name: hotel.name }),
+              },
+              {
+                icon: "🏛️",
+                label: tx("Impuestos y tasas locales"),
+                detail: hasService10
+                  ? tx("Aplica {iva}% IVA vigente, 10% de servicio turístico y Tasa de Pernoctación Municipal GAD Manta (US$ 2.50 / noche).", { iva: ivaPct })
+                  : tx("Aplica {iva}% IVA vigente y Tasa de Pernoctación Municipal GAD Manta (US$ 2.50 / noche). Exento de 10% de servicio turístico.", { iva: ivaPct }),
+              },
+            ].map(rule => (
+              <div key={rule.label} className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 sm:gap-4 p-3.5 text-xs">
+                <div className="sm:col-span-4 font-bold text-foreground flex items-center gap-2">
+                  <span aria-hidden="true">{rule.icon}</span>
+                  <span>{rule.label}</span>
+                </div>
+                <div className="sm:col-span-8 text-muted-foreground leading-relaxed">{rule.detail}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* ── 7. AL FINAL: PREGUNTAS FRECUENTES ── */}
+        <section id="hotel-faq" className="scroll-mt-32 rounded-2xl border bg-card p-5 sm:p-6 space-y-3" style={{ borderColor: "var(--border)" }}>
+          <h2 className="text-xl font-bold text-foreground" style={{ fontFamily: "DM Serif Display, serif" }}>
+            {tx("Preguntas frecuentes sobre {name}", { name: hotel.name })}
+          </h2>
+
+          <div className="divide-y divide-border rounded-xl border overflow-hidden" style={{ borderColor: "var(--border)" }}>
+            {faqs.map((faq, idx) => {
+              const isOpen = openFaqIndex === idx;
+              return (
+                <div key={faq.q} className="bg-background/40">
+                  <button
+                    type="button"
+                    onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
+                    className="w-full px-4 py-3.5 text-left flex items-center justify-between gap-3 hover:bg-muted/40 transition-colors cursor-pointer"
+                  >
+                    <span className="text-xs sm:text-sm font-semibold text-foreground">{faq.q}</span>
+                    <span className="text-xs text-muted-foreground shrink-0">{isOpen ? "▲" : "▼"}</span>
+                  </button>
+                  {isOpen && (
+                    <div className="px-4 pb-3.5 text-xs text-muted-foreground leading-relaxed">
+                      {faq.a}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
       </div>
+
+      {/* Visor de galería en pantalla completa */}
+      {lightboxIndex !== null && (
+        <HotelGalleryLightbox
+          items={galleryItems}
+          activeIndex={lightboxIndex}
+          hotelName={hotel.name}
+          onClose={() => setLightboxIndex(null)}
+          onChangeIndex={setLightboxIndex}
+        />
+      )}
+
+      {/* Mapa interactivo de Manta centrado en este hotel */}
+      <MantaMapModal
+        isOpen={showHotelMap}
+        onClose={() => setShowHotelMap(false)}
+        onSelectDestination={() => setShowHotelMap(false)}
+        hotels={getPublicHotels()}
+        initialHotelId={hotel.id}
+        onSelectHotel={h => {
+          setShowHotelMap(false);
+          onSelectHotel(h);
+        }}
+      />
     </div>
   );
 }
@@ -3881,6 +5003,7 @@ export default function GuestPage({
   });
   const [selectedHotel, setSelectedHotel] = useState<Hotel | null>(null);
   const [bookingRoom, setBookingRoom] = useState<RoomOffer | null>(null);
+  const [bookingRatePlan, setBookingRatePlan] = useState<"flexible" | "non_refundable">("flexible");
 
   // Modales
   const [showLoginModal, setShowLoginModal] = useState(false);
@@ -4114,7 +5237,19 @@ export default function GuestPage({
         />
       )}
       {view === "results" && <ResultsView params={params} onChange={setParams} onSearch={handleSearch} onSelect={handleSelectHotel} />}
-      {view === "hotel" && selectedHotel && <HotelDetail hotel={getPublicHotels().find(hotel => hotel.id === selectedHotel.id) ?? selectedHotel} params={params} onBack={() => setView("results")} onBook={r => setBookingRoom(r)} />}
+      {view === "hotel" && selectedHotel && (
+        <HotelDetail
+          hotel={getPublicHotels().find(hotel => hotel.id === selectedHotel.id) ?? selectedHotel}
+          params={params}
+          onChangeParams={setParams}
+          onSelectHotel={handleSelectHotel}
+          onBack={() => setView("results")}
+          onBook={(r, plan) => {
+            setBookingRatePlan(plan ?? "flexible");
+            setBookingRoom(r);
+          }}
+        />
+      )}
       {view === "account" && user && (
         <AccountView
           key={user.email}
@@ -4131,10 +5266,11 @@ export default function GuestPage({
       {/* Modal de Reserva y Pago */}
       {bookingRoom && selectedHotel && (
         <BookingModal
-          hotel={selectedHotel}
+          hotel={getPublicHotels().find(hotel => hotel.id === selectedHotel.id) ?? selectedHotel}
           room={bookingRoom}
           params={params}
           user={user}
+          initialRatePlan={bookingRatePlan}
           onClose={() => setBookingRoom(null)}
           onGuestLogin={onGuestLogin}
         />

@@ -1,5 +1,20 @@
 import { useEffect, useState } from "react";
-import { MANTA_HOTELS, type Hotel, type RoomOffer } from "../mantaHotels";
+import { MANTA_HOTELS, type Hotel, type HotelPaymentConfig, type RoomOffer } from "../mantaHotels";
+
+export function buildDefaultHotelPaymentConfig(stars: number): HotelPaymentConfig {
+  return {
+    cardEnabled: stars >= 4,
+    cardProvider: "DATAFAST",
+    cardMerchantId: "",
+    payphoneEnabled: stars >= 3,
+    payphoneStoreId: "",
+    deunaEnabled: stars >= 3,
+    deunaAccount: "",
+    transferEnabled: true,
+    receptionEnabled: true,
+    transferInstructions: "Transfiere directo a la cuenta del alojamiento y presenta o adjunta tu comprobante.",
+  };
+}
 import { countHeldRooms } from "../features/reservations/workflow";
 import type { MyReservation } from "../features/reservations/types";
 
@@ -58,6 +73,7 @@ export function getAllConfiguredHotels(): Hotel[] {
             lat: typeof item.lat === "number" ? item.lat : (base?.lat ?? -0.9537),
             lng: typeof item.lng === "number" ? item.lng : (base?.lng ?? -80.7286),
             image: gallery[0] || base?.image || "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800&h=500&fit=crop&auto=format",
+            gallery: gallery.length ? gallery : base?.gallery,
             rating: typeof item.rating === "number" ? item.rating : (base?.rating ?? 4.5),
             reviews: base?.reviews ?? 12,
             priceFrom: minPrice,
@@ -85,13 +101,12 @@ export function getAllConfiguredHotels(): Hotel[] {
             porcentajeComisionConvenio: typeof item.porcentajeComisionConvenio === "number" ? item.porcentajeComisionConvenio : base?.porcentajeComisionConvenio,
             porcentajeComisionPostConvenio: typeof item.porcentajeComisionPostConvenio === "number" ? item.porcentajeComisionPostConvenio : base?.porcentajeComisionPostConvenio,
             tarifaMensualPorHabitacion: typeof item.tarifaMensualPorHabitacion === "number" ? item.tarifaMensualPorHabitacion : base?.tarifaMensualPorHabitacion,
-            modeloLiquidacion: (item.modeloLiquidacion as Hotel["modeloLiquidacion"]) ?? base?.modeloLiquidacion,
+            modeloCobroHuesped: (item.modeloCobroHuesped as Hotel["modeloCobroHuesped"]) ?? base?.modeloCobroHuesped ?? "PAGO_DIRECTO_HOTEL",
+            paymentConfig: (item.paymentConfig as HotelPaymentConfig | undefined) ?? base?.paymentConfig ?? buildDefaultHotelPaymentConfig(stars),
             bancoAcreditacion: typeof item.bancoAcreditacion === "string" ? item.bancoAcreditacion : base?.bancoAcreditacion,
             tipoCuentaBancaria: (item.tipoCuentaBancaria as Hotel["tipoCuentaBancaria"]) ?? base?.tipoCuentaBancaria,
             numeroCuentaBancaria: typeof item.numeroCuentaBancaria === "string" ? item.numeroCuentaBancaria : base?.numeroCuentaBancaria,
             titularCuentaBancaria: typeof item.titularCuentaBancaria === "string" ? item.titularCuentaBancaria : base?.titularCuentaBancaria,
-            posRedAdquirente: (item.posRedAdquirente as Hotel["posRedAdquirente"]) ?? base?.posRedAdquirente,
-            posCodigoEstablecimiento: typeof item.posCodigoEstablecimiento === "string" ? item.posCodigoEstablecimiento : base?.posCodigoEstablecimiento,
             status: (item.status as Hotel["status"]) ?? "active",
             rooms,
           };
@@ -102,7 +117,14 @@ export function getAllConfiguredHotels(): Hotel[] {
 
   return MANTA_HOTELS.map(hotel => {
     const rooms = getRoomOffers(hotel.id);
-    return { ...hotel, status: "active" as const, rooms, priceFrom: rooms.length ? Math.min(...rooms.map(room => room.pricePerNight)) : 0 };
+    return {
+      ...hotel,
+      status: "active" as const,
+      modeloCobroHuesped: hotel.modeloCobroHuesped ?? "PAGO_DIRECTO_HOTEL",
+      paymentConfig: hotel.paymentConfig ?? buildDefaultHotelPaymentConfig(hotel.stars),
+      rooms,
+      priceFrom: rooms.length ? Math.min(...rooms.map(room => room.pricePerNight)) : 0,
+    };
   });
 }
 

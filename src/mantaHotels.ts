@@ -16,6 +16,19 @@ export interface RoomOffer {
   stopSell?: boolean;
 }
 
+export interface HotelPaymentConfig {
+  cardEnabled: boolean;
+  cardProvider?: "DATAFAST" | "KUSHKI" | "PLACETOPAY";
+  cardMerchantId?: string;
+  payphoneEnabled: boolean;
+  payphoneStoreId?: string;
+  deunaEnabled: boolean;
+  deunaAccount?: string;
+  transferEnabled: boolean;
+  receptionEnabled: boolean;
+  transferInstructions?: string;
+}
+
 export interface Hotel {
   id: string;
   name: string;
@@ -30,6 +43,7 @@ export interface Hotel {
   lat?: number;
   lng?: number;
   image: string;
+  gallery?: string[];
   rating: number;
   reviews: number;
   priceFrom: number;
@@ -57,13 +71,12 @@ export interface Hotel {
   porcentajeComisionConvenio?: number;
   porcentajeComisionPostConvenio?: number;
   tarifaMensualPorHabitacion?: number;
-  modeloLiquidacion?: "DISPERSION_PASARELA" | "TRANSFERENCIA_BANCARIA" | "TARJETA_VIRTUAL_VCC";
+  modeloCobroHuesped?: "PAGO_DIRECTO_HOTEL" | "PAGO_EN_RECEPCION" | "MIXTO";
+  paymentConfig?: HotelPaymentConfig;
   bancoAcreditacion?: string;
   tipoCuentaBancaria?: "CORRIENTE" | "AHORROS";
   numeroCuentaBancaria?: string;
   titularCuentaBancaria?: string;
-  posRedAdquirente?: "DATAFAST" | "MEDIANET" | "AMBAS";
-  posCodigoEstablecimiento?: string;
   status?: "active" | "paused" | "pending";
   rooms: RoomOffer[];
 }

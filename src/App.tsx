@@ -6,7 +6,7 @@ import {
   countUnreadForSuperadmin,
   OPEN_PANEL_CHAT_EVENT,
 } from "./features/messaging/messagingStore";
-import { getRoomOffers, HOTELS_STORAGE_KEY, notifyCatalogChanged, useRoomCatalogRevision } from "./app/roomCatalog";
+import { buildDefaultHotelPaymentConfig, getRoomOffers, HOTELS_STORAGE_KEY, notifyCatalogChanged, useRoomCatalogRevision } from "./app/roomCatalog";
 import { hotelMetrics } from "./features/reservations/operations";
 import { tx, useLang, setLang } from "./i18n";
 import { useState, useMemo, useEffect } from "react";
@@ -15,6 +15,7 @@ import AuthPage, { type AdminRole, type AdminUser, type GuestUser } from "./Auth
 import { useGuestReservations } from "./app/useGuestReservations";
 import {
   MANTA_HOTELS,
+  type HotelPaymentConfig,
 } from "./mantaHotels";
 import {
   DEFAULT_HOTEL_RATES,
@@ -558,13 +559,12 @@ interface PlatformHotel {
   porcentajeComisionConvenio?: number;
   porcentajeComisionPostConvenio?: number;
   tarifaMensualPorHabitacion?: number;
-  modeloLiquidacion?: "DISPERSION_PASARELA" | "TRANSFERENCIA_BANCARIA" | "TARJETA_VIRTUAL_VCC";
+  modeloCobroHuesped?: "PAGO_DIRECTO_HOTEL" | "PAGO_EN_RECEPCION" | "MIXTO";
+  paymentConfig?: HotelPaymentConfig;
   bancoAcreditacion?: string;
   tipoCuentaBancaria?: "CORRIENTE" | "AHORROS";
   numeroCuentaBancaria?: string;
   titularCuentaBancaria?: string;
-  posRedAdquirente?: "DATAFAST" | "MEDIANET" | "AMBAS";
-  posCodigoEstablecimiento?: string;
   creadoPor?: string;
   actualizadoPor?: string;
   description?: string;
@@ -624,13 +624,12 @@ const DEFAULT_HOTELS: PlatformHotel[] = MANTA_HOTELS.map((h, idx) => ({
   porcentajeComisionConvenio: h.porcentajeComisionConvenio ?? 0,
   porcentajeComisionPostConvenio: h.porcentajeComisionPostConvenio ?? 8,
   tarifaMensualPorHabitacion: h.tarifaMensualPorHabitacion ?? 2.5,
-  modeloLiquidacion: h.modeloLiquidacion ?? "DISPERSION_PASARELA",
+  modeloCobroHuesped: h.modeloCobroHuesped ?? "PAGO_DIRECTO_HOTEL",
+  paymentConfig: h.paymentConfig ?? buildDefaultHotelPaymentConfig(h.stars),
   bancoAcreditacion: h.bancoAcreditacion ?? "Banco Pichincha",
   tipoCuentaBancaria: h.tipoCuentaBancaria ?? "CORRIENTE",
   numeroCuentaBancaria: h.numeroCuentaBancaria ?? "",
   titularCuentaBancaria: h.titularCuentaBancaria ?? (h.razonSocial || h.owner || h.name),
-  posRedAdquirente: h.posRedAdquirente ?? "DATAFAST",
-  posCodigoEstablecimiento: h.posCodigoEstablecimiento ?? "",
   creadoPor: "Listado inicial",
   description: h.description,
   amenities: h.amenities,
@@ -847,13 +846,12 @@ function HotelsView({ hotels, onSelect, onSave, onDelete, canDelete, onResetCata
                   porcentajeComisionConvenio: 0,
                   porcentajeComisionPostConvenio: 8,
                   tarifaMensualPorHabitacion: 2.5,
-                  modeloLiquidacion: "DISPERSION_PASARELA",
+                  modeloCobroHuesped: "PAGO_DIRECTO_HOTEL",
+                  paymentConfig: buildDefaultHotelPaymentConfig(3),
                   bancoAcreditacion: "Banco Pichincha",
                   tipoCuentaBancaria: "CORRIENTE",
                   numeroCuentaBancaria: "",
                   titularCuentaBancaria: "",
-                  posRedAdquirente: "DATAFAST",
-                  posCodigoEstablecimiento: "",
                   description: "",
                   amenities: ["WiFi gratis", "Aire acondicionado"],
                   gallery: [],
@@ -1401,72 +1399,166 @@ function HotelsView({ hotels, onSelect, onSave, onDelete, canDelete, onResetCata
               </div>
             )}
 
-            {hotelTab === "financiero" && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs mb-1" style={{ color: "var(--muted-foreground)" }}>{tx("¿Cómo cobramos al hotel?")}</label>
-                  <select
-                    value={editing.modeloCobroPlataforma ?? "CONVENIO_SIN_COBRO"}
-                    onChange={e => setEditing({ ...editing, modeloCobroPlataforma: e.target.value as PlatformHotel["modeloCobroPlataforma"] })}
-                    className="w-full rounded border px-3 py-2.5 text-sm outline-none"
-                    style={{ background: "var(--muted)", borderColor: "var(--border)", color: "var(--foreground)" }}
-                  >
-                    <option value="CONVENIO_SIN_COBRO">{tx("Convenio: no se cobra nada")}</option>
-                    <option value="COMISION_POR_RESERVA">{tx("Comisión por cada reserva")}</option>
-                    <option value="MENSUAL_POR_HABITACION">{tx("Pago mensual por habitación")}</option>
-                    <option value="HIBRIDO">{tx("Comisión + pago mensual")}</option>
-                  </select>
+            {hotelTab === "financiero" && (() => {
+              const pcfg: HotelPaymentConfig = editing.paymentConfig ?? buildDefaultHotelPaymentConfig(editing.stars);
+              const patchPay = (patch: Partial<HotelPaymentConfig>) =>
+                setEditing({ ...editing, paymentConfig: { ...pcfg, ...patch } });
+              return (
+                <div className="space-y-4">
+                  <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs leading-relaxed" style={{ color: "var(--foreground)" }}>
+                    <strong className="text-emerald-700 dark:text-emerald-300">{tx("Pago directo al hotel (sin retención ni tarjeta virtual):")}</strong>{" "}
+                    <span style={{ color: "var(--muted-foreground)" }}>
+                      {tx("El 100 % del pago del huésped ingresa directamente a las pasarelas o cuentas bancarias que este hotel active abajo. AlojaManta no retiene fondos de terceros.")}
+                    </span>
+                  </div>
+
+                  {/* Métodos de pago propios configurables por hotel */}
+                  <div className="rounded-lg border p-3.5 space-y-3" style={{ borderColor: "var(--border)", background: "var(--muted)" }}>
+                    <p className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--foreground)" }}>
+                      {tx("Métodos de pago activos de este hotel (visibles en el checkout)")}
+                    </p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                      <label className="flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer" style={{ borderColor: "var(--border)", background: "var(--card)" }}>
+                        <input
+                          type="checkbox"
+                          checked={pcfg.cardEnabled}
+                          onChange={e => patchPay({ cardEnabled: e.target.checked })}
+                          className="mt-0.5 accent-amber-500"
+                        />
+                        <span>
+                          <strong className="block" style={{ color: "var(--foreground)" }}>{tx("Tarjeta de Crédito / Débito (Pasarela propia)")}</strong>
+                          <span style={{ color: "var(--muted-foreground)" }}>{tx("Datafast / Kushki / PlacetoPay del comercio del hotel")}</span>
+                        </span>
+                      </label>
+
+                      <label className="flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer" style={{ borderColor: "var(--border)", background: "var(--card)" }}>
+                        <input
+                          type="checkbox"
+                          checked={pcfg.payphoneEnabled}
+                          onChange={e => patchPay({ payphoneEnabled: e.target.checked })}
+                          className="mt-0.5 accent-amber-500"
+                        />
+                        <span>
+                          <strong className="block" style={{ color: "var(--foreground)" }}>PayPhone Comercio</strong>
+                          <span style={{ color: "var(--muted-foreground)" }}>{tx("Acreditación directa a la cuenta PayPhone del hotel")}</span>
+                        </span>
+                      </label>
+
+                      <label className="flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer" style={{ borderColor: "var(--border)", background: "var(--card)" }}>
+                        <input
+                          type="checkbox"
+                          checked={pcfg.deunaEnabled}
+                          onChange={e => patchPay({ deunaEnabled: e.target.checked })}
+                          className="mt-0.5 accent-amber-500"
+                        />
+                        <span>
+                          <strong className="block" style={{ color: "var(--foreground)" }}>DeUna (Banco Pichincha)</strong>
+                          <span style={{ color: "var(--muted-foreground)" }}>{tx("Transferencia inmediata a la cuenta DeUna del hotel")}</span>
+                        </span>
+                      </label>
+
+                      <label className="flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer" style={{ borderColor: "var(--border)", background: "var(--card)" }}>
+                        <input
+                          type="checkbox"
+                          checked={pcfg.transferEnabled}
+                          onChange={e => patchPay({ transferEnabled: e.target.checked })}
+                          className="mt-0.5 accent-amber-500"
+                        />
+                        <span>
+                          <strong className="block" style={{ color: "var(--foreground)" }}>{tx("Transferencia Bancaria Directa")}</strong>
+                          <span style={{ color: "var(--muted-foreground)" }}>{tx("Muestra la cuenta bancaria del hotel al huésped")}</span>
+                        </span>
+                      </label>
+
+                      <label className="sm:col-span-2 flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer" style={{ borderColor: "var(--border)", background: "var(--card)" }}>
+                        <input
+                          type="checkbox"
+                          checked={pcfg.receptionEnabled}
+                          onChange={e => patchPay({ receptionEnabled: e.target.checked })}
+                          className="mt-0.5 accent-amber-500"
+                        />
+                        <span>
+                          <strong className="block" style={{ color: "var(--foreground)" }}>{tx("Pago Directo en Recepción del Hotel")}</strong>
+                          <span style={{ color: "var(--muted-foreground)" }}>{tx("El huésped garantiza su reserva y paga al llegar en efectivo o datáfono físico del hotel")}</span>
+                        </span>
+                      </label>
+                    </div>
+
+                    {/* Credenciales / Identificadores de comercio por método habilitado */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      {pcfg.cardEnabled && (
+                        <>
+                          <div>
+                            <label className="block text-xs mb-1" style={{ color: "var(--muted-foreground)" }}>{tx("Pasarela de tarjetas del hotel")}</label>
+                            <select
+                              value={pcfg.cardProvider ?? "DATAFAST"}
+                              onChange={e => patchPay({ cardProvider: e.target.value as HotelPaymentConfig["cardProvider"] })}
+                              className="w-full rounded border px-3 py-2.5 text-sm outline-none"
+                              style={{ background: "var(--card)", borderColor: "var(--border)", color: "var(--foreground)" }}
+                            >
+                              <option value="DATAFAST">Datafast</option>
+                              <option value="KUSHKI">Kushki</option>
+                              <option value="PLACETOPAY">PlacetoPay</option>
+                            </select>
+                          </div>
+                          <Field label="Merchant ID / Comercio (pasarela)" value={pcfg.cardMerchantId ?? ""} onChange={cardMerchantId => patchPay({ cardMerchantId })} />
+                        </>
+                      )}
+                      {pcfg.payphoneEnabled && (
+                        <Field label="PayPhone Store ID del hotel" value={pcfg.payphoneStoreId ?? ""} onChange={payphoneStoreId => patchPay({ payphoneStoreId })} />
+                      )}
+                      {pcfg.deunaEnabled && (
+                        <Field label="Cuenta / Celular DeUna del hotel" value={pcfg.deunaAccount ?? ""} onChange={deunaAccount => patchPay({ deunaAccount })} />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Cuenta bancaria directa del hotel (para transferencias) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Field label="Banco del hotel (para transferencias)" value={editing.bancoAcreditacion ?? "Banco Pichincha"} onChange={bancoAcreditacion => setEditing({ ...editing, bancoAcreditacion })} />
+                    <div>
+                      <label className="block text-xs mb-1" style={{ color: "var(--muted-foreground)" }}>{tx("Tipo de cuenta")}</label>
+                      <select
+                        value={editing.tipoCuentaBancaria ?? "CORRIENTE"}
+                        onChange={e => setEditing({ ...editing, tipoCuentaBancaria: e.target.value as PlatformHotel["tipoCuentaBancaria"] })}
+                        className="w-full rounded border px-3 py-2.5 text-sm outline-none"
+                        style={{ background: "var(--muted)", borderColor: "var(--border)", color: "var(--foreground)" }}
+                      >
+                        <option value="CORRIENTE">Cuenta Corriente</option>
+                        <option value="AHORROS">Cuenta de Ahorros</option>
+                      </select>
+                    </div>
+                    <Field label="N.º de cuenta del hotel" value={editing.numeroCuentaBancaria ?? ""} onChange={numeroCuentaBancaria => setEditing({ ...editing, numeroCuentaBancaria })} />
+                    <Field label="Titular de la cuenta" value={editing.titularCuentaBancaria ?? ""} onChange={titularCuentaBancaria => setEditing({ ...editing, titularCuentaBancaria })} />
+                  </div>
+
+                  {/* Convenio / Facturación mensual de AlojaManta al hotel */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t" style={{ borderColor: "var(--border)" }}>
+                    <div>
+                      <label className="block text-xs mb-1" style={{ color: "var(--muted-foreground)" }}>{tx("Esquema comercial con AlojaManta (cierre mensual)")}</label>
+                      <select
+                        value={editing.modeloCobroPlataforma ?? "CONVENIO_SIN_COBRO"}
+                        onChange={e => setEditing({ ...editing, modeloCobroPlataforma: e.target.value as PlatformHotel["modeloCobroPlataforma"] })}
+                        className="w-full rounded border px-3 py-2.5 text-sm outline-none"
+                        style={{ background: "var(--muted)", borderColor: "var(--border)", color: "var(--foreground)" }}
+                      >
+                        <option value="CONVENIO_SIN_COBRO">{tx("Convenio: no se cobra nada (0 %)")}</option>
+                        <option value="COMISION_POR_RESERVA">{tx("Facturación mensual por % de reservas")}</option>
+                        <option value="MENSUAL_POR_HABITACION">{tx("Suscripción mensual por habitación")}</option>
+                        <option value="HIBRIDO">{tx("Comisión reducida + suscripción mensual")}</option>
+                      </select>
+                    </div>
+                    <Field label="N.º de convenio" value={editing.codigoConvenio ?? "CONV-MANTA-2026"} onChange={codigoConvenio => setEditing({ ...editing, codigoConvenio })} />
+                    <Field label="Convenio desde" type="date" value={editing.fechaInicioConvenio ?? "2026-01-01"} onChange={fechaInicioConvenio => setEditing({ ...editing, fechaInicioConvenio })} />
+                    <Field label="Convenio hasta" type="date" value={editing.fechaFinConvenio ?? "2026-12-31"} onChange={fechaFinConvenio => setEditing({ ...editing, fechaFinConvenio })} />
+                    <Field label="Comisión durante el convenio (%)" type="number" value={String(editing.porcentajeComisionConvenio ?? 0)} onChange={v => setEditing({ ...editing, porcentajeComisionConvenio: Math.max(0, Number(v)) })} />
+                    <Field label="Comisión facturable post-convenio (%)" type="number" value={String(editing.porcentajeComisionPostConvenio ?? 8)} onChange={v => setEditing({ ...editing, porcentajeComisionPostConvenio: Math.max(0, Number(v)) })} />
+                    <Field label="Valor mensual por habitación (US$)" type="number" value={String(editing.tarifaMensualPorHabitacion ?? 2.5)} onChange={v => setEditing({ ...editing, tarifaMensualPorHabitacion: Math.max(0, Number(v)) })} />
+                  </div>
                 </div>
-                <Field label="N.º de convenio" value={editing.codigoConvenio ?? "CONV-MANTA-2026"} onChange={codigoConvenio => setEditing({ ...editing, codigoConvenio })} />
-                <Field label="Convenio desde" type="date" value={editing.fechaInicioConvenio ?? "2026-01-01"} onChange={fechaInicioConvenio => setEditing({ ...editing, fechaInicioConvenio })} />
-                <Field label="Convenio hasta" type="date" value={editing.fechaFinConvenio ?? "2026-12-31"} onChange={fechaFinConvenio => setEditing({ ...editing, fechaFinConvenio })} />
-                <Field label="Comisión durante el convenio (%)" type="number" value={String(editing.porcentajeComisionConvenio ?? 0)} onChange={v => setEditing({ ...editing, porcentajeComisionConvenio: Math.max(0, Number(v)) })} />
-                <Field label="Comisión al terminar el convenio (%)" type="number" value={String(editing.porcentajeComisionPostConvenio ?? 8)} onChange={v => setEditing({ ...editing, porcentajeComisionPostConvenio: Math.max(0, Number(v)) })} />
-                <Field label="Valor mensual por habitación (US$)" type="number" value={String(editing.tarifaMensualPorHabitacion ?? 2.5)} onChange={v => setEditing({ ...editing, tarifaMensualPorHabitacion: Math.max(0, Number(v)) })} />
-                <div>
-                  <label className="block text-xs mb-1" style={{ color: "var(--muted-foreground)" }}>{tx("¿Cómo le pagamos al hotel?")}</label>
-                  <select
-                    value={editing.modeloLiquidacion ?? "DISPERSION_PASARELA"}
-                    onChange={e => setEditing({ ...editing, modeloLiquidacion: e.target.value as PlatformHotel["modeloLiquidacion"] })}
-                    className="w-full rounded border px-3 py-2.5 text-sm outline-none"
-                    style={{ background: "var(--muted)", borderColor: "var(--border)", color: "var(--foreground)" }}
-                  >
-                    <option value="DISPERSION_PASARELA">{tx("Directo desde la pasarela de pago")}</option>
-                    <option value="TRANSFERENCIA_BANCARIA">{tx("Transferencia bancaria")}</option>
-                    <option value="TARJETA_VIRTUAL_VCC">{tx("Tarjeta virtual")}</option>
-                  </select>
-                </div>
-                <Field label="Banco" value={editing.bancoAcreditacion ?? "Banco Pichincha"} onChange={bancoAcreditacion => setEditing({ ...editing, bancoAcreditacion })} />
-                <div>
-                  <label className="block text-xs mb-1" style={{ color: "var(--muted-foreground)" }}>{tx("Tipo de cuenta")}</label>
-                  <select
-                    value={editing.tipoCuentaBancaria ?? "CORRIENTE"}
-                    onChange={e => setEditing({ ...editing, tipoCuentaBancaria: e.target.value as PlatformHotel["tipoCuentaBancaria"] })}
-                    className="w-full rounded border px-3 py-2.5 text-sm outline-none"
-                    style={{ background: "var(--muted)", borderColor: "var(--border)", color: "var(--foreground)" }}
-                  >
-                    <option value="CORRIENTE">Cuenta Corriente</option>
-                    <option value="AHORROS">Cuenta de Ahorros</option>
-                  </select>
-                </div>
-                <Field label="N.º de cuenta" value={editing.numeroCuentaBancaria ?? ""} onChange={numeroCuentaBancaria => setEditing({ ...editing, numeroCuentaBancaria })} />
-                <Field label="A nombre de" value={editing.titularCuentaBancaria ?? ""} onChange={titularCuentaBancaria => setEditing({ ...editing, titularCuentaBancaria })} />
-                <div>
-                  <label className="block text-xs mb-1" style={{ color: "var(--muted-foreground)" }}>{tx("Datáfono que usa el hotel")}</label>
-                  <select
-                    value={editing.posRedAdquirente ?? "DATAFAST"}
-                    onChange={e => setEditing({ ...editing, posRedAdquirente: e.target.value as PlatformHotel["posRedAdquirente"] })}
-                    className="w-full rounded border px-3 py-2.5 text-sm outline-none"
-                    style={{ background: "var(--muted)", borderColor: "var(--border)", color: "var(--foreground)" }}
-                  >
-                    <option value="DATAFAST">Datafast</option>
-                    <option value="MEDIANET">Medianet</option>
-                    <option value="AMBAS">Ambas (Datafast + Medianet)</option>
-                  </select>
-                </div>
-                <Field label="Código del datáfono" value={editing.posCodigoEstablecimiento ?? ""} onChange={posCodigoEstablecimiento => setEditing({ ...editing, posCodigoEstablecimiento })} />
-              </div>
-            )}
+              );
+            })()}
 
             <div className="flex justify-end gap-2 mt-6 pt-4 border-t" style={{ borderColor: "var(--border)" }}>
               <button type="button" onClick={() => setEditing(null)} className="px-4 py-2 rounded text-sm cursor-pointer" style={{ color: "var(--muted-foreground)" }}>{tx("Cancelar")}</button>
@@ -1822,8 +1914,7 @@ const ACTION_LABELS: Record<string, string> = {
   ALTA_USUARIO: "Creó una cuenta",
   EDICION_USUARIO: "Editó una cuenta",
   BAJA_USUARIO: "Eliminó una cuenta",
-  VCC_DATOS_REVELADOS: "Vio los datos de la tarjeta virtual",
-  VCC_EFECTIVIZADA: "Cobró con tarjeta virtual",
+  CONFIG_METODO_PAGO: "Actualizó los métodos de pago del hotel",
   REGISTRAR_COBRO_LOCAL: "Registró un cobro",
   REGISTRAR_COMPROBANTE: "Anotó el n.º de factura",
   CORREGIR_COMPROBANTE: "Corrigió el n.º de factura",

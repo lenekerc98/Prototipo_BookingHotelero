@@ -2,20 +2,6 @@ import type { HotelReceipt } from "../payments/receipts";
 
 export type ReservationStatus = "pending" | "confirmed" | "validated" | "completed" | "cancelled" | "rejected" | "expired";
 
-export interface VirtualCreditCard {
-  cardNumber: string;
-  expiry: string;
-  cvv: string;
-  cardHolder: string;
-  amount: number;
-  currency: "USD";
-  status: "active" | "charged";
-  activationDate: string;
-  chargedAt?: string;
-  chargedBy?: string;
-  posAuthCode?: string;
-}
-
 export interface MyReservation {
   id: string;
   hotel: string;
@@ -74,7 +60,6 @@ export interface MyReservation {
     recordedAt: string;
     recordedBy: string;
   };
-  virtualCard?: VirtualCreditCard;
 }
 
 export interface ReservationStay {

@@ -456,13 +456,13 @@ export function fmtUsd(amount: number): string {
   }).format(amount);
 }
 
-// ─── Cálculo de Convenio, Retención sobre Pago al Hotel y Mensualidad ────────
+// ─── Cálculo de Convenio, Comisión Facturable Mensual y Recaudación Directa del Hotel ─
 export interface PlatformSettlementCalc {
   inAgreement: boolean;
   billingMode: "CONVENIO_SIN_COBRO" | "COMISION_POR_RESERVA" | "MENSUAL_POR_HABITACION" | "HIBRIDO";
   commissionPercent: number;
-  retentionCommissionAmount: number;
-  netHotelAmount: number;
+  retentionCommissionAmount: number; // Comisión facturable al cierre mensual (NO retenida del pago al hotel)
+  netHotelAmount: number; // 100% acreditado directamente a la cuenta/pasarela del hotel
   monthlyRoomRate: number;
 }
 
@@ -511,7 +511,8 @@ export function calculatePlatformSettlement(
       : postAgreementPct;
 
   const retentionCommissionAmount = Number(((totalAmount * commissionPercent) / 100).toFixed(2));
-  const netHotelAmount = Number(Math.max(0, totalAmount - retentionCommissionAmount).toFixed(2));
+  // AlojaManta no retiene dinero del huésped: el 100% del pago entra directamente al hotel
+  const netHotelAmount = Number(Math.max(0, totalAmount).toFixed(2));
 
   return {
     inAgreement,

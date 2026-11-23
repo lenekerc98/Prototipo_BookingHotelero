@@ -292,8 +292,8 @@ export function Dashboard({ hotelId, canReset = false }: { hotelId: string; canR
     <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3">
       <Stat label="Precio promedio por noche" value={money(analytics.adr)} />
       <Stat label="Noches promedio por reserva" value={`${analytics.alos}`} />
-      <Stat label="Comisión descontada" value={money(analytics.retentionCommissionTotal)} />
-      <Stat label="Lo que recibe el hotel" value={money(analytics.netHotelTotal)} />
+      <Stat label="Comisión facturable (mes)" value={money(analytics.retentionCommissionTotal)} />
+      <Stat label="Recaudación directa hotel" value={money(analytics.netHotelTotal)} />
     </div>
     <Box><p>{tx("Llegadas confirmadas de hoy")}: {metrics.arrivals}</p><p>{tx("Importe pendiente de reservas activas")}: {money(metrics.outstanding)}</p><p>{tx("Forma de cobro")}: {billingLabel(analytics.billingMode)}{analytics.monthlyRoomFee > 0 ? ` · ${money(analytics.monthlyRoomFee)} ${tx("al mes")}` : ""}</p><p className="text-sm text-muted-foreground">{tx("Aceptar o validar una reserva no registra un pago. Las solicitudes pendientes apartan cupo para sus fechas.")}</p></Box>
     {canReset && <Box><h2 className="text-lg">{tx("Pruebas locales")}</h2><p className="text-sm">{tx("Puedes reiniciar reservas, fichas derivadas, vouchers, cobros e indicadores de todos los hoteles de este navegador. Se conserva el catálogo, el inventario configurado, los perfiles y los accesos.")}</p>
@@ -382,18 +382,17 @@ export function RevenueView({ hotelId }: { hotelId: string }) {
       <Stat label="Cobros del mes" value={money(metrics.monthCollected)} />
       <Stat label="Promedio por noche" value={money(analytics.adr)} />
       <Stat label="Reservan con" value={`${analytics.leadTimeAvg} ${tx("días de anticipación")}`} />
-      <Stat label="Comisión" value={money(analytics.retentionCommissionTotal)} />
+      <Stat label="Comisión facturable" value={money(analytics.retentionCommissionTotal)} />
     </div>
     <div className="grid md:grid-cols-2 gap-4">
       <Box>
-        <h2 className="text-lg">{tx("Pago al hotel")}</h2>
+        <h2 className="text-lg">{tx("Recaudación directa del hotel")}</h2>
         <div className="space-y-1.5 text-sm">
-          <p><strong>{tx("Forma de cobro")}:</strong> {billingLabel(analytics.billingMode)}</p>
-          <p><strong>{tx("Total vendido")}:</strong> {money(analytics.grossAmount)}</p>
-          <p><strong>{tx("Menos comisión")}:</strong> {money(analytics.retentionCommissionTotal)}</p>
-          <p><strong>{tx("Le pagamos al hotel")}:</strong> {money(analytics.netHotelTotal)}</p>
+          <p><strong>{tx("Esquema de convenio")}:</strong> {billingLabel(analytics.billingMode)}</p>
+          <p><strong>{tx("Total acreditado directo al hotel (100%)")}:</strong> {money(analytics.netHotelTotal)}</p>
+          <p><strong>{tx("Comisión facturable al cierre mensual (no retenida)")}:</strong> {money(analytics.retentionCommissionTotal)}</p>
           <p><strong>{tx("Tasa municipal cobrada")}:</strong> {money(analytics.tasaPernoctacionTotal)}</p>
-          <p><strong>{tx("Pago mensual")}:</strong> {analytics.monthlyRoomFee > 0 ? `${money(analytics.monthlyRoomFee)} ${tx("al mes")}` : tx("No paga (está en convenio)")}</p>
+          <p><strong>{tx("Suscripción mensual")}:</strong> {analytics.monthlyRoomFee > 0 ? `${money(analytics.monthlyRoomFee)} ${tx("al mes")}` : tx("No paga (está en convenio)")}</p>
         </div>
       </Box>
       <Box>

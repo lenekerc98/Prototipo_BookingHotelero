@@ -98,7 +98,7 @@ export default function LegalModal({ onClose, initialTab = "terms", onAcceptBoth
                 </h5>
                 <p className="text-[12px] text-muted-foreground">
                   {tx(
-                    "Toda reserva confirmada genera un Comprobante Digital con código alfanumérico único y código QR de validación rápida. Los precios exhibidos incluyen el 15% de Impuesto al Valor Agregado (IVA Ecuador) conforme a la Ley de Fortalecimiento de las Actividades Turísticas y Fomento del Empleo. El hotel receptor emite la factura o nota de venta física/electrónica correspondiente al registrar el ingreso del huésped."
+                    "Toda reserva confirmada genera un Voucher Oficial descargable en PDF con código alfanumérico único (RES-XXXXX) y PIN de seguridad. Los cobros se procesan directamente hacia los métodos de pago configurados por cada hotel, sin retención de fondos por AlojaManta. El hotel receptor emite directamente la factura o comprobante comercial al huésped con el desglose tributario vigente."
                   )}
                 </p>
               </div>
