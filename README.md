@@ -25,7 +25,22 @@ Aplicación web moderna de **Reservas Hoteleras y Recepción Operativa** diseña
 
 ---
 
-## 🏗️ Arquitectura del Proyecto
+## 🏗️ Diagrama de Arquitectura Modular
+
+```mermaid
+flowchart TD
+    UI["React 19 + TypeScript + Tailwind 4"] --> MAP["MantaMapModal (Leaflet)"]
+    UI --> FEAT["Features por Dominio"]
+    subgraph Domain["Capa de Dominio & Reglas"]
+        FEAT --> RES["Reservas, Disponibilidad y Deadlines"]
+        FEAT --> PAY["Pagos, Enlaces de Cobro y Recepción"]
+        FEAT --> MSG["Mensajería Huésped <-> Recepción"]
+    end
+    RES --> REPO["Patrón Repositorio (Infrastructure)"]
+    PAY --> REPO
+    MSG --> REPO
+    QA["QA Pipeline (Vitest + Playwright E2E + Oxlint)"] -.->|"Verifica"| UI
+```
 
 ```text
 src/
